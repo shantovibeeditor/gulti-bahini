@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">গুলতি বাহিনী</string>
+    <string name="title_activity_main">গুলতি বাহিনী</string>
+    <string name="package_name">com.gultibahini.app</string>
+    <string name="custom_url_scheme">com.gultibahini.app</string>
+</resources>

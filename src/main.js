@@ -1,0 +1,116 @@
+// Menus and the main loop.
+import './style.css';
+import { Renderer, bn } from './render.js';
+import { Input } from './input.js';
+import { Demo, Host, Client } from './session.js';
+import { hostRoom, joinRoom } from './net.js';
+import { CHARS, drawChar, drawItem } from './art.js';
+import { unlock, play, dhol, jetSound, sound, setSound } from './audio.js';
+import { PUBLIC_URL } from './config.js';
+
+const $ui = document.getElementById('ui'), cv = document.getElementById('stage'), R = new Renderer(cv), input = new Input(cv, (x, y) => R.toStage(x, y));
+const params = new URLSearchParams(location.search), toLatin = s => String(s).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+const me = { name: localStorage.getItem('gb.name') || '', char: Math.min(5, +(localStorage.getItem('gb.char') ?? Math.floor(Math.random() * 6)) || 0) };
+const who = () => ({ name: me.name.trim() || CHARS[me.char].bn, char: me.char });
+let game = new Demo(), playing = false, asking = false, lastCode = '', attempt = 0;
+
+/** el('div.cls', {props}, ...children) */
+function el(tag, props = {}, ...kids) {
+  const [t, ...cls] = tag.split('.'), n = document.createElement(t); if (cls.length) n.className = cls.join(' ');
+  for (const [k, v] of Object.entries(props)) if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (k in n && k !== 'list') n[k] = v; else n.setAttribute(k, v);
+  n.append(...kids.flat().filter(k => k != null && k !== false)); return n;
+}
+const btn = (label, cls, fn, more = {}) => el('button.btn' + cls, { type: 'button', onclick: () => { unlock(); play('tap'); fn(); }, ...more }, label);
+function face(i, size = 64) { const c = el('canvas', { width: size * 2, height: size * 2 }), x = c.getContext('2d'); x.scale(size / 34, size / 34); x.translate(33, 41); drawChar(x, i, { aim: 0, vx: 0, vy: 0, ground: true, t: 1.2, gun: 'gulti', walk: 0 }); c.setAttribute('aria-hidden', 'true'); return c; }
+const ARMS = [['gulti', 'গুলতি', 'গুলি শেষ হয় না'], ['muri', 'মুড়ি গান', 'একটানা ছোটে'], ['jilapi', 'জিলাপি', 'দেয়ালে লেগে ফেরে'], ['ilish', 'ইলিশ লঞ্চার', 'লাগলেই বিস্ফোরণ'], ['boma', 'চানাচুর বোমা', 'হলুদ বোতামে ছুড়ুন'], ['cha', 'গরম চা', 'শক্তি ফেরায়']];
+function icon(k) { const c = el('canvas', { width: 96, height: 80 }), x = c.getContext('2d'); x.scale(1.75, 1.75); x.translate(k === 'ilish' ? 24 : k === 'jilapi' ? 27 : 28, k === 'cha' ? 27 : 24); if (k === 'ilish' || k === 'jilapi') x.scale(.85, .85); drawItem(x, k, 1); c.setAttribute('aria-hidden', 'true'); return c; }
+const guide = () => el('ul.arms', {}, ARMS.map(([k, n, d]) => el('li', {}, icon(k), el('span', {}, el('b', {}, n), d))));
+let turnedUI = false;
+function show(...nodes) { $ui.replaceChildren(...nodes); layout(); }
+
+function layout() {
+  R.playing = playing; R.resize(); const w = innerWidth, h = innerHeight, t = turnedUI && h > w, W = t ? h : w, H = t ? w : h, s = getComputedStyle(document.getElementById('safe')), g = n => parseFloat(s[n]) || 0;
+  Object.assign($ui.style, { width: W + 'px', height: H + 'px', transformOrigin: '0 0', transform: t ? `translateX(${w}px) rotate(90deg)` : 'none' }); $ui.className = (W > H ? 'land' : 'port') + (H < 430 ? ' short' : '');
+  const [a, b, c, d] = [g('paddingTop'), g('paddingRight'), g('paddingBottom'), g('paddingLeft')], v = t ? { st: b, sr: c, sb: d, sl: a } : { st: a, sr: b, sb: c, sl: d }; for (const k in v) $ui.style.setProperty('--' + k, v[k] + 'px');
+}
+addEventListener('resize', layout); addEventListener('orientationchange', () => setTimeout(layout, 250));
+
+// ---------- screens ----------
+function home(note) {
+  playing = asking = turnedUI = false; input.on = false; if (!(game instanceof Demo)) { game.close(); game = new Demo(); R.reset(); } jetSound(false); dhol(true); wake(false);
+  const invite = (params.get('r') || '').replace(/\D/g, '').slice(0, 5);
+  const name = el('input', { id: 'nm', maxLength: 12, value: me.name, placeholder: CHARS[me.char].bn, autocomplete: 'off', spellcheck: false, oninput: e => { me.name = e.target.value; localStorage.setItem('gb.name', me.name); } });
+  const cast = el('div.cast', { role: 'group', 'aria-label': 'চরিত্র' }, CHARS.map((c, i) => el('button', { type: 'button', 'aria-pressed': String(i === me.char), onclick: () => { unlock(); play('tap'); me.char = i; localStorage.setItem('gb.char', i); name.placeholder = c.bn; [...cast.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); } }, face(i, 56), c.bn)));
+  const snd = el('button', { type: 'button', onclick: () => { setSound(!sound.on); unlock(); snd.textContent = sound.on ? 'শব্দ চালু' : 'শব্দ বন্ধ'; } }, sound.on ? 'শব্দ চালু' : 'শব্দ বন্ধ');
+  show(el('div.screen', {}, el('div.title', {}, el('h1', {}, 'গুলতি', el('span', {}, 'বাহিনী')), el('p', {}, 'সবাই মিলে ছাদে ছাদে লড়াই')),
+    el('div.board', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name, cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null,
+      el('div.row.go', {}, btn('রুম খুলুন', invite.length === 5 ? '.teal' : '', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, installHint(), snd)));
+}
+/** On the web version: iPhone users get the Home Screen steps, Android users the app file. */
+function installHint() {
+  if (window.Capacitor?.isNativePlatform?.() || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone) return null;
+  if (/iPhone|iPad/.test(navigator.userAgent)) return el('button', { type: 'button', onclick: () => show(card('ফোনে অ্যাপের মতো রাখুন', el('p.msg', {}, 'Safari-র নিচে Share বোতামে চাপুন, তারপর “Add to Home Screen” বেছে নিন। এরপর আইকন থেকে খুললে পুরো স্ক্রিনে চলবে।'), btn('ঠিক আছে', '', () => home()))) }, 'অ্যাপ হিসেবে রাখুন');
+  if (/Android/.test(navigator.userAgent) && PUBLIC_URL) return el('button', { type: 'button', onclick: () => { location.href = PUBLIC_URL + 'gulti-bahini.apk'; } }, 'Android অ্যাপ');
+  return null;
+}
+function card(title, ...body) { return el('div.screen', {}, el('div.board', { role: 'dialog', 'aria-label': title }, el('h2', {}, title), ...body)); }
+
+async function openRoom() {
+  const my = ++attempt; show(card('রুম খোলা হচ্ছে', el('p.msg.dots', {}, 'একটু অপেক্ষা করুন'), btn('বাতিল', '.plain', () => { attempt++; home(); })));
+  const h = new Host(who(), false, ui);
+  try { const room = await hostRoom(l => h.attach(l)); if (my !== attempt) { h.close(); room.close(); return; } h.room = room; game.close(); game = h; h.sync(); }
+  catch { h.close(); if (my === attempt) home('রুম খোলা গেল না। ইন্টারনেট আছে কি না দেখে আবার চেষ্টা করুন।'); }
+}
+function askCode(err) {
+  const box = el('input.codein', { id: 'cd', inputMode: 'numeric', maxLength: 5, autocomplete: 'off', placeholder: '•••••', oninput: () => { box.value = toLatin(box.value).replace(/\D/g, ''); go.disabled = box.value.length !== 5; }, onkeydown: e => { if (e.key === 'Enter' && !go.disabled) go.click(); } });
+  const go = btn('ঢুকুন', '', () => connect(box.value), { disabled: true });
+  show(card('রুমের কোড দিন', el('label', { htmlFor: 'cd' }, 'যে রুম খুলেছে তার ফোনে ৫টি সংখ্যা আছে'), box, el('p.err', { role: 'alert' }, err || ''), el('div.row', {}, btn('পেছনে', '.plain', () => home()), go))); if (err && lastCode) { box.value = lastCode; go.disabled = false; } box.focus();
+}
+async function connect(code) {
+  const my = ++attempt; lastCode = code; show(card('রুমে ঢুকছেন', el('p.msg.dots', {}, `রুম ${code} খোঁজা হচ্ছে`), btn('বাতিল', '.plain', () => { attempt++; home(); })));
+  try { const l = await joinRoom(code, { force: params.get('net') || undefined }); if (my !== attempt) { l.close(); return; } game.close(); game = new Client(l, who(), ui); }
+  catch (e) { if (my === attempt) askCode(e.message === 'offline' ? 'ইন্টারনেট পাওয়া যাচ্ছে না।' : 'এই কোডে কোনো রুম পাওয়া গেল না। কোডটা মিলিয়ে দেখুন।'); }
+}
+async function share(code) {
+  const url = (PUBLIC_URL || location.origin + location.pathname) + '?r=' + code, text = `গুলতি বাহিনী খেলতে আসো! রুম কোড: ${code}`;
+  if (navigator.share) { try { await navigator.share({ title: 'গুলতি বাহিনী', text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  try { await navigator.clipboard.writeText(text + '\n' + url); return 'copied'; } catch { return false; }
+}
+function seg(label, opts, val, on, pick) { return el('div.opt', {}, el('div.lbl', {}, label), el('div.seg', { role: 'group', 'aria-label': label }, opts.map(([v, t]) => el('button', { type: 'button', disabled: !on, 'aria-pressed': String(v === val), onclick: () => { play('tap'); pick(v); } }, t)))); }
+
+const ui = {
+  lobby(L, g) {
+    if (g !== game && !(g instanceof Client)) return; if (playing && g.phase === 'play') return; playing = turnedUI = asking = false; input.on = false; jetSound(false); dhol(false); const host = g instanceof Host, solo = host && g.solo, S = L.set, set = o => g.change(o);
+    const people = L.people.map(([id, name, char]) => el('li' + (id === g.meId ? '.me' : ''), {}, face(char, 34), el('span', {}, name))); if (!solo && people.length < 8) people.push(el('li.empty', {}, 'আরও ' + bn(8 - people.length) + ' জন ঢুকতে পারবে'));
+    const sh = !solo && host && btn('লিংক পাঠান', '.sun.small', async () => { const r = await share(g.room.code); if (r === 'copied') { sh.textContent = 'কপি হয়েছে'; setTimeout(() => sh.textContent = 'লিংক পাঠান', 1800); } });
+    const left = solo ? el('div', {}, el('h2', {}, 'একা খেলুন'), el('p.msg', {}, input.touch ? 'বাঁ আঙুলে চলুন আর উড়ুন, ডান আঙুলে তাক করলেই গুলি।' : 'WASD দিয়ে চলুন আর উড়ুন, মাউসে গুলি, E চাপলে বোমা।'), guide())
+      : el('div', {}, el('div.row', { style: 'align-items:center' }, el('div', {}, el('div.lbl', {}, 'রুম কোড'), el('p.code', {}, host ? g.room.code : lastCode)), sh ? el('div', { style: 'flex:none' }, sh) : null), el('ul.people', {}, people));
+    const right = el('div', {}, seg('ম্যাপ', [['chhad', 'ঢাকার ছাদ'], ['gram', 'গ্রামের পুকুরপাড়']], S.map, host, v => set({ map: v })), el('div.two', {}, seg('সময়', [[2, '২ মি.'], [3, '৩ মি.'], [5, '৫ মি.']], S.min, host, v => set({ min: v })), seg('বটের জোর', [[0, 'সহজ'], [1, 'মাঝারি'], [2, 'কঠিন']], S.level, host, v => set({ level: v }))),
+      seg('কম্পিউটার খেলোয়াড় (বট)', (solo ? [1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5]).map(n => [n, bn(n)]), S.bots, host, v => set({ bots: v })),
+      el('div.row', { style: 'margin-top:9px' }, btn('বের হন', '.plain', () => home(), { style: 'flex:0 0 34%' }), host ? btn('খেলা শুরু', '', () => g.start(), { disabled: !solo && L.people.length + S.bots < 2 }) : el('p.msg', { style: 'margin:6px 0 0' }, 'হোস্ট শুরু করলেই খেলা শুরু হবে।')));
+    show(el('div.screen', {}, el('div.board.wide', {}, el('div.lob', {}, left, right))));
+  },
+  play() { playing = turnedUI = true; asking = false; input.reset(); input.on = true; dhol(false); R.reset(); R.lastN = 0; show(); wake(true); if (input.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); },
+  over(list, mine, g) {
+    input.on = false; input.reset(); jetSound(false); turnedUI = true; const host = g instanceof Host, won = list[0]?.[0] === mine; if (won) play('win');
+    show(el('div.screen', {}, el('div.board', {}, el('h2', {}, won ? 'আপনি চ্যাম্পিয়ন!' : `${list[0]?.[1]} চ্যাম্পিয়ন!`), el('ol.rank', {}, list.slice(0, 5).concat(list.slice(5).filter(r => r[0] === mine)).map(r => el('li' + (r[0] === mine ? '.me' : ''), {}, el('i', {}, bn(list.indexOf(r) + 1)), face(r[2], 40), el('span', {}, r[1]), el('b', {}, bn(r[3])), el('small', {}, bn(r[4]) + ' বার আউট')))),
+      el('div.row', {}, btn('বের হন', '.plain', () => home()), host ? btn('আবার খেলুন', '', () => g.toLobby()) : el('p.msg', {}, 'হোস্ট আবার শুরু করবে।')))));
+  },
+  lost() { turnedUI = playing; input.on = false; jetSound(false); show(card('সংযোগ কেটে গেছে', el('p.msg', {}, 'নেট বা হোস্টের ফোন বন্ধ হয়ে থাকতে পারে।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('আবার ঢুকুন', '', () => { playing = turnedUI = false; const c = lastCode; game = new Demo(); R.reset(); connect(c); })))); game = new Demo(); R.reset(); },
+  full() { home('রুমে ৮ জন হয়ে গেছে, আর জায়গা নেই।'); }, ended() { home('হোস্ট রুম বন্ধ করে দিয়েছে।'); },
+};
+function askLeave() { if (asking) return; asking = true; input.reset(); input.on = false; const back = () => { asking = false; input.on = true; show(); }; show(card('খেলা ছেড়ে যাবেন?', el('p.msg', {}, game instanceof Host && !game.solo ? 'আপনি হোস্ট, বের হলে সবার খেলা বন্ধ হয়ে যাবে।' : 'এই খেলার স্কোর থাকবে না।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('খেলতে থাকুন', '', back)))); }
+
+// ---------- loop ----------
+let lock = null; async function wake(on) { try { if (on) lock = await navigator.wakeLock?.request('screen'); else { await lock?.release(); lock = null; } } catch { /* not supported */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) wake(true); }); addEventListener('pointerdown', unlock); addEventListener('keydown', e => { if (e.key === 'Escape' && playing && !asking && game.phase === 'play') askLeave(); });
+let prev = performance.now(), last = null;
+function loop(now) {
+  requestAnimationFrame(loop); const dt = Math.min(.1, Math.max(0, (now - prev) / 1000)); prev = now;
+  const live = game instanceof Demo || (playing && game.phase === 'play'), at = p => { const s = R.toScreen(p.x, p.y); return s; };
+  if (live) { last = game.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); last.leave = askLeave; } else if (!playing) { last = (loop.bg ||= new Demo()).frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); }
+  if (last) R.frame(last, dt, input);
+}
+if (params.has('debug')) window.gb = { get game() { return game; }, R, input, get view() { return last; } };
+Promise.race([Promise.all(['800 40px "Baloo Da 2"', '600 16px "Baloo Da 2"'].map(f => document.fonts.load(f, 'গুলতি abc 123'))), new Promise(r => setTimeout(r, 2500))]).then(() => { home(); requestAnimationFrame(loop); });
+if ('serviceWorker' in navigator && import.meta.env.PROD && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register('./sw.js').catch(() => {});

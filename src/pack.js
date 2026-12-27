@@ -1,0 +1,58 @@
+// Squeezes a snapshot into a small byte string for the backup relay, which slows down when it gets too much data.
+// unpack() returns the same shape Sim.snapshot() makes, slightly rounded.
+const GUNS = ['gulti', 'muri', 'jilapi', 'ilish', 'boma', 'cha'];
+const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss']); // sparks and splats are cosmetic, so they stay home
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+class W {
+  constructor() { this.b = []; }
+  u8(v) { this.b.push(clamp(Math.round(v), 0, 255)); return this; }
+  i8(v) { this.b.push(clamp(Math.round(v), -128, 127) & 255); return this; }
+  u16(v) { v = clamp(Math.round(v), 0, 65535); this.b.push(v >> 8, v & 255); return this; }
+  i16(v) { v = clamp(Math.round(v), -32768, 32767) & 65535; this.b.push(v >> 8, v & 255); return this; }
+  u24(v) { this.b.push((v >> 16) & 255, (v >> 8) & 255, v & 255); return this; }
+}
+class Rd {
+  constructor(b) { this.b = b; this.i = 0; }
+  u8() { return this.b[this.i++]; } i8() { return this.u8() << 24 >> 24; } u16() { return this.u8() << 8 | this.u8(); } i16() { return this.u16() << 16 >> 16; } u24() { return this.u8() << 16 | this.u16(); }
+}
+const turn = a => { const t = a / 100 % (Math.PI * 2); return Math.round((t < 0 ? t + Math.PI * 2 : t) / (Math.PI * 2) * 256) & 255; }, unturn = v => { const a = v / 256 * Math.PI * 2; return Math.round((a > Math.PI ? a - Math.PI * 2 : a) * 100); };
+
+/** ids: roster order shared by both sides, so a player is one byte. */
+export function pack(s, ids) {
+  const w = new W(), at = id => { const i = ids.indexOf(id); return i < 0 ? 255 : i; }; w.u24(s.k).u16(s.l);
+  w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u16(p[7]).u8(GUNS.indexOf(p[8]) | Math.min(p[10], 15) << 4).u8(p[9] + 1).u8(p[11]).u8(p[12]).u8(p[13]).u8(p[14]).u24(p[15]).u8(p[16] / 4); }
+  const q = s.q.slice(0, 30); w.u8(q.length); for (const a of q) w.u16(a[0] & 65535).u8(GUNS.indexOf(a[1])).u16(a[2]).i16(a[3]).i8(a[4] / 10).i8(a[5] / 10);
+  w.u8(s.i.length); for (let i = 0; i < s.i.length; i += 2) w.u8((s.i[i] ? GUNS.indexOf(s.i[i]) + 1 : 0) | (s.i[i + 1] ? GUNS.indexOf(s.i[i + 1]) + 1 : 0) << 4);
+  const e = s.e.filter(x => KEEP.has(x[0])).slice(-24); w.u8(e.length);
+  for (const x of e) {
+    if (x[0] === 'shot') w.u8(0).u8(at(x[1])).u8(GUNS.indexOf(x[2])).u16(x[3]).i16(x[4]).u8(turn(x[5]));
+    else if (x[0] === 'boom') w.u8(1).u8(GUNS.indexOf(x[1])).u16(x[2]).i16(x[3]);
+    else if (x[0] === 'ko') w.u8(2).u8(at(x[1])).u8(at(x[2])).u8(GUNS.indexOf(x[3])).u16(x[4]).i16(x[5]).i8(x[6] / 8).i8(x[7] / 8);
+    else if (x[0] === 'hit') w.u8(3).u8(at(x[1])).u8(at(x[2])).u8(x[3]).u16(x[4]).i16(x[5]);
+    else if (x[0] === 'get') w.u8(4).u8(at(x[1])).u8(GUNS.indexOf(x[2])).u16(x[3]).i16(x[4]);
+    else if (x[0] === 'spawn') w.u8(5).u8(at(x[1])).u16(x[2]).i16(x[3]);
+    else w.u8(6).u8(at(x[1]));
+  }
+  return Uint8Array.from(w.b);
+}
+export function unpack(b, ids) {
+  const r = new Rd(b), id = () => ids[r.u8()] ?? '?', s = { t: 's', k: r.u24(), l: r.u16(), p: [], q: [], i: [], e: [] };
+  for (let n = r.u8(); n--;) { const p = [id(), r.u16(), r.i16(), r.i16(), r.i16(), unturn(r.u8()), r.u8(), r.u16()], g = r.u8(); p.push(GUNS[g & 15], r.u8() - 1, g >> 4, r.u8(), r.u8(), r.u8(), r.u8(), r.u24(), r.u8() * 4); s.p.push(p); }
+  for (let n = r.u8(); n--;) s.q.push([r.u16(), GUNS[r.u8()], r.u16(), r.i16(), r.i8() * 10, r.i8() * 10]);
+  const m = r.u8(); for (let i = 0; i < m; i += 2) { const v = r.u8(); s.i.push(v & 15 ? GUNS[(v & 15) - 1] : 0, v >> 4 ? GUNS[(v >> 4) - 1] : 0); } s.i.length = m;
+  for (let n = r.u8(); n--;) switch (r.u8()) {
+    case 0: s.e.push(['shot', id(), GUNS[r.u8()], r.u16(), r.i16(), unturn(r.u8())]); break;
+    case 1: s.e.push(['boom', GUNS[r.u8()], r.u16(), r.i16()]); break;
+    case 2: s.e.push(['ko', id(), id(), GUNS[r.u8()], r.u16(), r.i16(), r.i8() * 8, r.i8() * 8]); break;
+    case 3: s.e.push(['hit', id(), id(), r.u8(), r.u16(), r.i16()]); break;
+    case 4: s.e.push(['get', id(), GUNS[r.u8()], r.u16(), r.i16()]); break;
+    case 5: s.e.push(['spawn', id(), r.u16(), r.i16()]); break;
+    default: s.e.push(['toss', id()]);
+  }
+  return s;
+}
+
+/** Inputs are consecutive ticks: one sequence number, then 6 bytes each. Moves are exact so prediction still matches. */
+export function packInputs(list) { const w = new W().u24(list[0][0]); for (const a of list) w.i8(a[1]).i8(a[2]).i16(a[3]).u8(a[4] | a[6] << 1).u8(a[5] & 255); return Uint8Array.from(w.b); }
+export function unpackInputs(b) { const r = new Rd(b), out = []; let q = r.u24(); while (r.i + 6 <= b.length) { const mx = r.i8(), my = r.i8(), aim = r.i16(), f = r.u8(); out.push([q++, mx, my, aim, f & 1, r.u8(), f >> 1 & 1]); } return out; }

@@ -1,0 +1,23 @@
+{
+  "name": "gulti-bahini",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5190 --strictPort --host",
+    "build": "vite build",
+    "test": "node test/sim.test.mjs && node test/pack.test.mjs",
+    "test:net": "sh test/net-all.sh"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@fontsource/baloo-da-2": "^6.0.1",
+    "peerjs": "^1.5.5"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "puppeteer-core": "^25.19.0",
+    "vite": "^8.4.6"
+  }
+}
