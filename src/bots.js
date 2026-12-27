@@ -83,6 +83,7 @@ export function think(p, sim) {
     m.lx = p.x; m.ly = p.y;
     if (m.stuck > 2) { gx = Math.random() * sim.map.w; gy = Math.random() * sim.map.h * .8; m.t = 1.2; m.stuck = 0; }
     m.path = findPath(sim.map, p.x, p.y, gx, gy).slice(1);
+    if (item) m.path.push([item.x, item.y]); // the grid ends up to a cell away from it, too far to pick it up
   }
 
   while (m.path.length > 1 && Math.hypot(m.path[0][0] - p.x, m.path[0][1] - p.y) < 34) m.path.shift();
