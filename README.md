@@ -6,6 +6,7 @@ face on your character.
 - `npm run dev` runs it at http://localhost:5190 (and on this Mac's Wi-Fi address for phones at home)
 - `npm test` checks the rules, bots and map; `npm run test:net` plays real rooms in Chrome over the internet
 - `test/safari.swift` opens the game in Safari's engine on the Mac (iPhone faults that Chrome does not show); `node tools/bake/icon.mjs` remakes the icons
+- Speeds are at the top of `src/sim.js`, stick feel (slow, medium, fast) in `src/input.js`. After changing the rules raise `VER` in `src/config.js`: old and new versions then tell each other to update
 - `node test/smooth.mjs` measures how smooth running and turning look (camera jolt should stay under about 150 px/s)
 - `npm run build` makes the web version in `dist/`; `.github/workflows/publish.yml` also builds the Android app
 - `scripts/make-key.sh` makes the Android signing key in `~/.gulti-bahini` (keep it, updates need the same key)

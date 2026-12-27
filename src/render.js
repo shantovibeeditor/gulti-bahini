@@ -80,10 +80,11 @@ export class Renderer {
     if (view.demo) { tx = map.w / 2 + Math.sin(this.t * .09) * (map.w / 2 - VW / 2); ty = map.h * .5 + VH / 2 - 260 + Math.sin(this.t * .13) * 160; }
     else if (me) { tx = me.x; ty = me.y - 20; }
     // the camera stays with the player; looking ahead is added on top and glides over when the player turns round
-    const M = this.eye ||= { x: tx, y: ty }, gap = Math.hypot(tx - M.x, ty - M.y), look = me && !me.dead && !view.demo ? far * far : 0, lx = look && Math.cos(me.aim) * 70 * look, ly = look && Math.sin(me.aim) * 45 * look;
+    const M = this.eye ||= { x: tx, y: ty }, gap = Math.hypot(tx - M.x, ty - M.y), look = me && !me.dead && !view.demo ? far * far : 0, lx = look && Math.cos(me.aim) * 45 * look, ly = look && Math.sin(me.aim) * 28 * look;
     if (snap) { this.leadX = [lx, 0]; this.leadY = [ly, 0]; } else if (gap > 260 && !view.demo) { this.leadX = [this.leadX[0] + M.x - tx, 0]; this.leadY = [this.leadY[0] + M.y - ty, 0]; } // back after a knock-out: glide there
     if (snap || gap > 260) { M.x = tx; M.y = ty; } else { M.x += (tx - M.x) * f; M.y += (ty - M.y) * f; }
-    const mid = this.mid; mid.x = M.x + ease(this.leadX, lx, .55, dt); mid.y = M.y + ease(this.leadY, ly, .55, dt); this.shake *= Math.exp(-dt * 8);
+    const far1 = Math.hypot(this.leadX[0] - lx, this.leadY[0] - ly), T = .9 - .4 * Math.min(1, Math.max(0, far1 - 100) / 200); // turning round is slow, coming back after a knock-out is not
+    const mid = this.mid; mid.x = M.x + ease(this.leadX, lx, T, dt); mid.y = M.y + ease(this.leadY, ly, T, dt); this.shake *= Math.exp(-dt * 8);
     mid.x = VW > map.w ? map.w / 2 : Math.max(VW / 2, Math.min(map.w - VW / 2, mid.x)); mid.y = Math.max(VH / 2 - 90, Math.min(map.h - VH / 2, mid.y)); this.cam.x = mid.x - VW / 2; this.cam.y = mid.y - VH / 2;
     const cx = this.cam.x + (Math.sin(this.t * 61) + Math.sin(this.t * 43)) * .25 * this.shake, cy = this.cam.y + (Math.sin(this.t * 53 + 1) + Math.sin(this.t * 37)) * .25 * this.shake, D = this.dpr;
     // sky

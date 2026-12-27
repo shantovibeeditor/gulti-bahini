@@ -1,5 +1,10 @@
 // Touch sticks, mouse and keyboard, all turned into one input: move, aim, fire, bomb.
 const R = 58, keys = new Set();
+/** How strongly the sticks react. reach: how far a thumb travels for full speed, walk: share of the running speed, aim: how quickly the gun follows. */
+const FEEL = [{ bn: 'ধীর', reach: 80, walk: .8, aim: .6 }, { bn: 'মাঝারি', reach: 68, walk: 1, aim: 1 }, { bn: 'দ্রুত', reach: 56, walk: 1, aim: 1.8 }];
+const kept = () => { try { return FEEL[localStorage.getItem('gb.feel')] || FEEL[1]; } catch { return FEEL[1]; } };
+export let feel = kept();
+export function nextFeel() { const i = (FEEL.indexOf(feel) + 1) % FEEL.length; feel = FEEL[i]; try { localStorage.setItem('gb.feel', i); } catch { /* private window */ } return feel; }
 export class Input {
   constructor(cv, toStage) {
     this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = this.loads = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false;
@@ -32,11 +37,12 @@ export class Input {
     let mx = 0, my = 0, fire = false;
     const k = (...n) => n.some(c => keys.has(c));
     if (k('KeyA', 'ArrowLeft')) mx--; if (k('KeyD', 'ArrowRight')) mx++; if (k('KeyW', 'ArrowUp')) my--; if (k('KeyS', 'ArrowDown')) my++;
-    const v = s => { const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), m = Math.min(1, d / R); return d < 7 ? [0, 0, 0] : [dx / d * m, dy / d * m, m]; };
-    if (this.left) { const [a, b, m] = v(this.left); if (m) { mx = Math.max(-1, Math.min(1, a * 1.25)); my = b; } }
-    if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { const d = Math.atan2(b, a) - this.aim; this.aim += Math.atan2(Math.sin(d), Math.cos(d)) * .5; this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = m > .45; this.hold = 18; } } // thumbs tremble, so the aim follows softly
+    const v = s => { const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), m = Math.min(1, d / feel.reach); return d < 9 ? [0, 0, 0] : [dx / d * m, dy / d * m, m]; };
+    if (this.left) { const [a, b, m] = v(this.left); if (m) { mx = Math.sign(a) * Math.min(1, Math.abs(a) * 1.15) ** 1.3; my = b < 0 && b > -.4 ? 0 : b; } } // a small push walks slowly, and a sideways thumb does not jump
+    if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { let d = Math.atan2(b, a) - this.aim; d = Math.atan2(Math.sin(d), Math.cos(d)); this.aim += d * Math.min(.5, (.05 + .17 * Math.min(1, (m - .2) / .6)) * feel.aim); this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = m > .6 && Math.abs(d) < .7; this.hold = 18; } } // thumbs tremble most near the middle, so the aim follows slowly there; shots wait until the gun has come round
     else if (this.touch) { if (this.hold > 0) this.hold--; else if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
     else if (this.mouse && me) { this.aim = Math.atan2(this.mouse.y - me.y, this.mouse.x - me.x); fire = this.mouse.fire; }
+    mx *= feel.walk;
     return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch, scope: this.scope, act: (this.swaps & 15) | (this.loads & 15) << 4 };
   }
 }

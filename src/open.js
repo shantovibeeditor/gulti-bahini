@@ -1,10 +1,10 @@
 // Finding strangers to play with. Everyone who hosts an open room calls out its code on one public board every few seconds.
 // There is no server of our own: the board is a topic on the same public relay that rooms fall back to.
 import { mqttConnect } from './mqtt.js';
-import { RELAY } from './config.js';
+import { RELAY, VER } from './config.js';
 
 // The number goes up when old and new versions can no longer play together.
-const BOARD = 'gb1/open/2', FRESH = 10000, enc = new TextEncoder(), dec = new TextDecoder();
+const BOARD = 'gb1/open/' + VER, FRESH = 10000, enc = new TextEncoder(), dec = new TextDecoder();
 
 /** Anyone can write on the board, so only messages that look exactly right count. */
 export function readCall(bytes) {

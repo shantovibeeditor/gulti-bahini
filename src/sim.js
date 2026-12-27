@@ -3,8 +3,8 @@ import { MAPS } from './maps.js';
 import { think } from './bots.js';
 
 export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
-export const RUN = 205;
-const GRAV = 1150, JET = 2250, UP_MAX = 325, FALL_MAX = 640, HOP = 295, STEP_UP = 34, FUEL_SEC = 3.4; // a full tank still reaches as high as the maps need
+export const RUN = 150;
+const GRAV = 800, JET = 1560, UP_MAX = 230, FALL_MAX = 380, HOP = 247, STEP_UP = 34, FUEL_SEC = 4.8; // a full tank still reaches as high as the maps need
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
 // mag: rounds in the gun, ammo: spare rounds (-1 = endless), load: seconds to reload, zoom: how much more the scope shows, tip: hand to muzzle
@@ -28,7 +28,7 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 
 /** Moves one player for one tick. Must stay free of outside state so host and client agree. */
 export function stepBody(p, i, map) {
-  const acc = (p.ground ? 1400 : 850) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
+  const acc = (p.ground ? 1000 : 600) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
   p.vx += clamp(i.mx * RUN - p.vx, -acc, acc);
   const up = i.my < -.3;
   if (up && p.ground && !p.held) p.vy = -HOP;
@@ -39,7 +39,7 @@ export function stepBody(p, i, map) {
     p.fuel -= DT / FUEL_SEC;
     if (p.fuel <= 0) { p.fuel = 0; p.burnt = true; }
   } else {
-    p.fuel = Math.min(1, p.fuel + DT / (p.ground ? 1.3 : 3.2));
+    p.fuel = Math.min(1, p.fuel + DT / (p.ground ? 1.6 : 4.5));
     if (p.fuel > .22 || !up) p.burnt = p.burnt && p.fuel < .12;
   }
   p.vy = clamp(p.vy + GRAV * DT, -UP_MAX - Math.max(0, p.boost || 0), FALL_MAX);

@@ -1,4 +1,5 @@
 // One play session. Demo: bots behind the menu. Host: runs the rules for everyone. Client: predicts itself, smooths the rest.
+import { VER } from './config.js';
 import { Sim, stepBody, HZ, DT, MAX_PLAYERS } from './sim.js';
 import { MAPS } from './maps.js';
 import { pack, unpack, packInputs, unpackInputs } from './pack.js';
@@ -14,8 +15,6 @@ const cleanChar = n => Math.max(0, Math.min(5, n | 0));
 /** In open rooms people do not know each other: rude names are replaced, and whoever hides their own face sees no strangers' faces. */
 const openName = (n, char) => politeName(cleanName(n), CHARS[cleanChar(char)].bn);
 const faceOf = (g, id) => id === g.meId ? g.own : g.open && g.shy ? '' : g.faces.get(id);
-/** Goes up when movement or messages change so much that old and new versions cannot share a room. */
-const VER = 2;
 const OPEN_SIZE = 4, OPEN_MAPS = ['nodi', 'chhad'];
 
 export class Demo {
