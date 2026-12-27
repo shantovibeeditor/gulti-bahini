@@ -6,14 +6,20 @@ export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
 const RUN = 285, GRAV = 1350, JET = 2750, UP_MAX = 410, FALL_MAX = 780, HOP = 330, STEP_UP = 34, FUEL_SEC = 2.7;
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
+// mag: rounds in the gun, ammo: spare rounds (-1 = endless), load: seconds to reload, zoom: how much more the scope shows, tip: hand to muzzle
 export const WEAPONS = {
-  gulti:  { rate: .34, dmg: 20, speed: 880, grav: 420, r: 6, spread: .012, ammo: -1, life: 1.6, knock: 130 },
-  muri:   { rate: .085, dmg: 6, speed: 920, grav: 120, r: 4, spread: .075, ammo: 70, life: .85, knock: 40 },
-  jilapi: { rate: .48, dmg: 28, speed: 660, grav: 0, r: 11, spread: 0, ammo: 14, life: 3, bounce: 5, knock: 160 },
-  ilish:  { rate: .95, dmg: 40, speed: 430, grav: 0, accel: 620, r: 12, spread: 0, ammo: 5, life: 2.4, boom: { r: 120, dmg: 62 }, knock: 200 },
+  pistol:  { rate: .21, dmg: 15, speed: 1500, grav: 0, r: 4, spread: .014, mag: 12, ammo: -1, load: 1, life: .62, knock: 60, tip: 24, zoom: 1.2 },
+  smg:     { rate: .078, dmg: 7, speed: 1550, grav: 0, r: 4, spread: .055, mag: 32, ammo: 64, load: 1.5, life: .5, knock: 32, tip: 28, zoom: 1.2 },
+  ak:      { rate: .12, dmg: 13, speed: 1750, grav: 0, r: 4, spread: .028, mag: 30, ammo: 60, load: 1.9, life: .65, knock: 60, tip: 38, zoom: 1.45 },
+  shotgun: { rate: .78, dmg: 9, pellets: 8, speed: 1400, grav: 0, r: 4, spread: .12, mag: 6, ammo: 12, load: 2.1, life: .3, knock: 75, tip: 37, zoom: 1 },
+  sniper:  { rate: 1.1, dmg: 72, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, mag: 5, ammo: 10, load: 2.4, life: .9, knock: 230, tip: 46, zoom: 2 },
+  rocket:  { rate: .9, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, mag: 1, ammo: 4, load: 1.5, life: 2.4, boom: { r: 125, dmg: 66 }, knock: 200, tip: 42, zoom: 1.35 },
 };
-export const BOMB = { speed: 720, grav: 950, r: 10, boom: { r: 145, dmg: 80 } };
-const DROPS = ['muri', 'jilapi', 'ilish', 'boma', 'cha', 'cha', 'muri', 'jilapi', 'ilish', 'boma'];
+export const GUN_Y = -9; // shoulder height, where bullets leave the player
+const HEAD_TOP = 42, NECK = 13, HEADSHOT = 1.5; // the head stands above the walking box, but bullets still hit it
+export const BOMB = { speed: 720, grav: 950, r: 8, boom: { r: 145, dmg: 80 } };
+const DROPS = ['smg', 'ak', 'shotgun', 'sniper', 'rocket', 'grenade', 'cha', 'cha', 'smg', 'ak', 'shotgun', 'grenade'];
+const full = gun => ({ gun, mag: WEAPONS[gun].mag, ammo: WEAPONS[gun].ammo });
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hits = (x, y, hw, hh, s) => x + hw > s.x && x - hw < s.x + s.w && y + hh > s.y && y - hh < s.y + s.h;
@@ -86,7 +92,7 @@ export function sees(map, x1, y1, x2, y2) {
 }
 
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-export const idle = () => ({ mx: 0, my: 0, aim: 0, fire: false, bomb: 0, assist: false });
+export const idle = () => ({ mx: 0, my: 0, aim: 0, fire: false, bomb: 0, assist: false, scope: false, act: 0 });
 const R = Math.round;
 
 export class Sim {
@@ -102,8 +108,8 @@ export class Sim {
   addPlayer({ id, name, char, bot = false, remote = false }) {
     const p = {
       id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, held: false, jet: false, fuel: 1, burnt: false, boost: 0,
-      hp: 100, gun: 'gulti', ammo: -1, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
-      aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0,
+      hp: 100, ...full('pistol'), alt: null, rl: 0, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
+      aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0,
     };
     this.players.set(id, p);
     this.spawn(p);
@@ -121,18 +127,18 @@ export class Sim {
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, hp: 100, fuel: 1, burnt: false, boost: 0, gun: 'gulti', ammo: -1, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, hp: 100, fuel: 1, burnt: false, boost: 0, ...full('pistol'), alt: null, rl: 0, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
-  /** Inputs from another phone: list of [seq, mx, my, aim, fire, bomb, assist], may arrive out of order. */
+  /** Inputs from another phone: list of [seq, mx, my, aim, fire, bomb, assist, scope, act], may arrive out of order. */
   pushInputs(id, list) {
     const p = this.players.get(id);
     if (!p || !Array.isArray(list)) return;
     for (const a of list) {
       if (!Array.isArray(a) || a.length < 7 || !a.every(Number.isFinite)) continue;
       if (a[0] <= p.ack || p.queue.some(q => q.seq === a[0])) continue;
-      p.queue.push({ seq: a[0], mx: clamp(a[1] / 100, -1, 1), my: clamp(a[2] / 100, -1, 1), aim: a[3] / 1000, fire: !!a[4], bomb: a[5], assist: !!a[6] });
+      p.queue.push({ seq: a[0], mx: clamp(a[1] / 100, -1, 1), my: clamp(a[2] / 100, -1, 1), aim: a[3] / 1000, fire: !!a[4], bomb: a[5], assist: !!a[6], scope: !!a[7], act: a[8] | 0 });
     }
     p.queue.sort((a, b) => a.seq - b.seq);
     if (p.queue.length > 90) p.queue.splice(0, p.queue.length - 90);
@@ -171,7 +177,7 @@ export class Sim {
     if (p.dead) {
       p.dead -= DT;
       if (p.dead <= 0) this.spawn(p);
-      p.bombSeen = p.in.bomb;
+      p.bombSeen = p.in.bomb; p.actSeen = p.in.act;
       return;
     }
     p.aim = p.in.aim;
@@ -179,45 +185,56 @@ export class Sim {
     p.cd = Math.max(0, p.cd - DT);
     p.calm += DT;
     if (p.calm > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 7 * DT);
-    if (p.in.fire && p.cd <= 0) this.shoot(p);
+    if (p.in.act !== p.actSeen) { const a = p.in.act ^ p.actSeen; p.actSeen = p.in.act; if (a & 15) this.swap(p); else if (a >> 4) this.reload(p); }
+    if (p.rl > 0 && (p.rl -= DT) <= 0) { p.rl = 0; const w = WEAPONS[p.gun], n = p.ammo < 0 ? w.mag - p.mag : Math.min(w.mag - p.mag, p.ammo); p.mag += n; if (p.ammo > 0) p.ammo -= n; }
+    if (!p.mag && !p.rl) this.reload(p);
+    if (p.in.fire && p.cd <= 0 && !p.rl && p.mag) this.shoot(p);
     if (p.in.bomb > p.bombSeen) { p.bombSeen = p.in.bomb; if (p.bombs > 0) this.toss(p); }
   }
 
-  muzzle(p, a) {
-    const x = p.x + Math.cos(a) * 30, y = p.y - 4 + Math.sin(a) * 30;
-    return sees(this.map, p.x, p.y - 4, x, y) ? [x, y] : [p.x, p.y - 4];
+  /** act is two small counters in one byte: low four bits swap guns, high four bits reload. */
+  reload(p) {
+    const w = WEAPONS[p.gun]; if (p.rl || p.mag >= w.mag) return;
+    if (p.ammo) { p.rl = w.load; this.events.push(['load', p.id]); } else if (!p.mag && p.alt) { Object.assign(p, p.alt); p.alt = null; p.cd = .3; }
+  }
+  swap(p) { if (!p.alt) return; const { gun, mag, ammo } = p; Object.assign(p, p.alt); p.alt = { gun, mag, ammo }; p.rl = 0; p.cd = Math.max(p.cd, .28); this.events.push(['load', p.id]); }
+
+  muzzle(p, a, tip = 26) {
+    const x = p.x + Math.cos(a) * tip, y = p.y + GUN_Y + Math.sin(a) * tip;
+    return sees(this.map, p.x, p.y + GUN_Y, x, y) ? [x, y] : [p.x, p.y + GUN_Y];
   }
 
   shoot(p) {
-    const w = WEAPONS[p.gun];
+    const w = WEAPONS[p.gun], loose = w.spread * (p.in.scope && w.zoom > 1 ? w.steady ?? .45 : 1);
     let a = p.aim;
     if (p.in.assist) a = this.assist(p, w, a);
-    a += (Math.random() - .5) * 2 * w.spread;
-    const [x, y] = this.muzzle(p, a);
-    this.projs.push({ id: this.nextId++, k: p.gun, by: p.id, x, y, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, life: w.life, b: w.bounce || 0 });
+    const [x, y] = this.muzzle(p, a, w.tip);
+    for (let i = 0; i < (w.pellets || 1); i++) {
+      const b = a + (Math.random() - .5) * 2 * loose, v = w.speed * (w.pellets ? .88 + Math.random() * .24 : 1);
+      this.projs.push({ id: this.nextId++, k: p.gun, by: p.id, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: w.life });
+    }
     this.events.push(['shot', p.id, p.gun, R(x), R(y), R(a * 100)]);
-    p.cd = w.rate; p.shield = 0;
-    if (p.ammo > 0 && --p.ammo === 0) { p.gun = 'gulti'; p.ammo = -1; p.cd = .35; }
+    p.cd = w.rate; p.shield = 0; p.mag--;
   }
 
   /** Thumb aiming is rough, so pull the shot most of the way to an enemy that is nearly lined up. */
   assist(p, w, a) {
-    let best = .2, to = a;
+    let best = .17, to = a;
     for (const o of this.players.values()) {
       if (o === p || o.dead) continue;
       const d = Math.hypot(o.x - p.x, o.y - p.y);
-      if (d > 760) continue;
-      const t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .6 - .5 * w.grav * t * t - p.y + 4, o.x + o.vx * t * .8 - p.x);
+      if (d > Math.min(1100, w.speed * w.life)) continue;
+      const t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .6 - p.y, o.x + o.vx * t * .8 - p.x);
       const diff = Math.abs(angDiff(g, a));
       if (diff < best && sees(this.map, p.x, p.y, o.x, o.y)) { best = diff; to = g; }
     }
-    return a + angDiff(to, a) * .75;
+    return a + angDiff(to, a) * .7;
   }
 
   toss(p) {
     const a = p.aim, [x, y] = this.muzzle(p, a);
     p.bombs--; p.shield = 0;
-    this.projs.push({ id: this.nextId++, k: 'boma', by: p.id, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE, b: 99 });
+    this.projs.push({ id: this.nextId++, k: 'grenade', by: p.id, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE });
     this.events.push(['toss', p.id]);
   }
 
@@ -228,7 +245,7 @@ export class Sim {
   }
 
   stepProj(q) {
-    const w = q.k === 'boma' ? BOMB : WEAPONS[q.k];
+    const w = q.k === 'grenade' ? BOMB : WEAPONS[q.k];
     q.life -= DT;
     if (q.life <= 0) { this.pop(q, w); return false; }
     q.vy += w.grav * DT;
@@ -240,19 +257,18 @@ export class Sim {
         q[ax] += q[v] * h;
         const s = this.map.solids.find(s => !s.one && hits(q.x, q.y, w.r * .6, w.r * .6, s));
         if (!s) continue;
-        if (q.b <= 0) { this.pop(q, w); return false; }
-        q[ax] -= q[v] * h;
-        q[v] *= q.k === 'boma' ? -.45 : -1;
-        if (q.k === 'boma') { if (ax === 'y') q.vx *= .75; }
-        else { q.b--; this.events.push(['tick', R(q.x), R(q.y)]); }
+        if (q.k !== 'grenade') { this.pop(q, w); return false; }
+        q[ax] -= q[v] * h; q[v] *= -.45;
+        if (ax === 'y') q.vx *= .75;
       }
       if (q.x < 0 || q.x > this.map.w || q.y < -500 || q.y > this.map.h) return false;
       for (const o of this.players.values()) {
-        if (o.dead || (o.id === q.by && (q.k !== 'jilapi' || q.b === w.bounce))) continue;
-        if (!hits(q.x, q.y, w.r, w.r, { x: o.x - HW, y: o.y - HH, w: HW * 2, h: HH * 2 })) continue;
+        if (o.dead || o.id === q.by) continue;
+        if (!hits(q.x, q.y, w.r, w.r, { x: o.x - HW, y: o.y - HEAD_TOP, w: HW * 2, h: HEAD_TOP + HH })) continue;
         if (w.dmg) {
           const s = Math.hypot(q.vx, q.vy) || 1;
-          this.hurt(o, w.dmg, q.by, q.k, q.vx / s * w.knock, q.vy / s * w.knock * .6);
+          const head = q.y < o.y - NECK && !w.boom;
+          this.hurt(o, w.dmg * (head ? HEADSHOT : 1), q.by, q.k, q.vx / s * w.knock, q.vy / s * w.knock * .6, head);
         }
         this.pop(q, w, o);
         return false;
@@ -274,16 +290,16 @@ export class Sim {
     }
   }
 
-  hurt(o, dmg, by, k, kx, ky) {
+  hurt(o, dmg, by, k, kx, ky, head = false) {
     if (o.shield > 0 || o.dead) return;
     o.vx += kx; o.vy += ky; o.boost = Math.max(o.boost, Math.abs(ky));
     o.hp -= dmg; o.calm = 0;
-    this.events.push(['hit', o.id, by, R(dmg), R(o.x), R(o.y)]);
+    this.events.push(['hit', o.id, by, R(dmg), R(o.x), R(o.y), head ? 1 : 0]);
     if (o.hp > 0) return;
     o.hp = 0; o.dead = RESPAWN; o.falls++;
     const p = this.players.get(by);
     if (p && p !== o) p.score++;
-    this.events.push(['ko', o.id, by, k, R(o.x), R(o.y), R(o.vx), R(o.vy)]);
+    this.events.push(['ko', o.id, by, k, R(o.x), R(o.y), R(o.vx), R(o.vy), head ? 1 : 0]);
   }
 
   stepItems() {
@@ -292,9 +308,12 @@ export class Sim {
       for (const p of this.players.values()) {
         if (p.dead || Math.abs(p.x - it.x) > 34 || Math.abs(p.y - it.y) > 42) continue;
         if (it.k === 'cha') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 60); }
-        else if (it.k === 'boma') { if (p.bombs >= 5) continue; p.bombs = Math.min(5, p.bombs + 2); }
-        else if (p.gun === it.k) p.ammo = Math.min(WEAPONS[it.k].ammo * 2, p.ammo + WEAPONS[it.k].ammo);
-        else { p.gun = it.k; p.ammo = WEAPONS[it.k].ammo; p.cd = .15; }
+        else if (it.k === 'grenade') { if (p.bombs >= 5) continue; p.bombs = Math.min(5, p.bombs + 2); }
+        else {
+          const w = WEAPONS[it.k], same = p.gun === it.k ? p : p.alt?.gun === it.k ? p.alt : null;
+          if (same) { if (same.ammo >= w.ammo * 2) continue; same.ammo = Math.min(w.ammo * 2, same.ammo + w.ammo + w.mag); }
+          else { if (p.gun === 'pistol') p.alt = { gun: p.gun, mag: p.mag, ammo: p.ammo }; Object.assign(p, full(it.k)); p.rl = 0; p.cd = .2; } // the pistol always stays with you
+        }
         this.events.push(['get', p.id, it.k, it.x, it.y]);
         it.k = null; it.wait = 9 + Math.random() * 6;
         break;
@@ -306,8 +325,8 @@ export class Sim {
   snapshot(events) {
     return {
       t: 's', k: this.tick, l: this.left,
-      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), R(p.fuel * 1000), p.gun, p.ammo, p.bombs, p.score, p.falls,
-        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.burnt ? 4 : 0) | (p.held ? 8 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost)]),
+      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), R(p.fuel * 1000), p.gun, p.mag, p.bombs, p.score, p.falls,
+        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.burnt ? 4 : 0) | (p.held ? 8 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.ammo, R(p.rl * 20), p.alt?.gun || 0]),
       q: this.projs.map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),
       e: events,

@@ -57,4 +57,31 @@ const gram = {
   items: [[380, 1090], [310, 820], [600, 930], [775, 610], [1170, 610], [1205, 1195], [1175, 850], [1590, 670], [1725, 520], [2050, 800], [2120, 955], [2400, 990], [2635, 660], [2600, 1160]],
 };
 
-export const MAPS = { chhad, gram };
+// River valley. The look is a baked 3D model (tools/bake/valley.js reads these same rectangles), so move a rectangle only together with a new bake.
+const nodi = {
+  id: 'nodi', w: 3200, h: 1500,
+  solids: [
+    // left bank, lower terrace, river bed, right terrace, right bank
+    r('mati', 0, 1200, 760, 300), r('mati', 760, 1270, 490, 230), r('bed', 1250, 1445, 700, 55), r('mati', 1950, 1270, 450, 230), r('mati', 2400, 1180, 800, 320),
+    // left cliff with a cave under it
+    r('pahar', 0, 790, 400, 150), r('pahar', 0, 700, 170, 90), r('pathor', 250, 1150, 80, 50),
+    // big tree
+    plank('dal', 520, 985, 190), plank('dal', 640, 835, 180), plank('dal', 500, 690, 170),
+    // cottage on the lower terrace
+    r('chal', 850, 1085, 300, 40),
+    // rock arch over the river, with the waterfall
+    r('pahar', 1330, 730, 560, 120), r('pahar', 1500, 590, 220, 140), plank('tak', 1190, 930, 130), plank('tak', 1900, 900, 110),
+    plank('shako', 1230, 1235, 270), plank('shako', 1700, 1235, 270), plank('nouka', 1500, 1338, 200),
+    // two storey house on the right terrace
+    r('chal', 2050, 890, 310, 40), r('tola', 2050, 1075, 215, 20),
+    // right hill and the dome tower
+    r('pahar', 2660, 1040, 200, 140), r('pahar', 2860, 900, 340, 280), r('gombuj', 2930, 715, 180, 36), r('khor', 2480, 1122, 110, 58),
+    // in the air
+    plank('jhuri', 2470, 660, 170), plank('jhula', 900, 640, 180),
+  ],
+  water: [{ x: 1250, y: 1358, w: 700, h: 87 }],
+  spawns: [[80, 1150], [600, 1160], [300, 750], [80, 660], [610, 945], [800, 1230], [1000, 1230], [1000, 1045], [1420, 690], [1610, 550], [1360, 1195], [1840, 1195], [2140, 1035], [2200, 1230], [2200, 850], [2620, 1140], [2750, 1000], [3010, 860], [2550, 620], [980, 600]],
+  items: [[180, 1170], [110, 680], [580, 660], [730, 805], [1000, 1240], [1250, 900], [1600, 1310], [1610, 560], [1840, 700], [2130, 1045], [2210, 860], [2550, 630], [3020, 870], [2535, 1090], [990, 610]],
+};
+
+export const MAPS = { nodi, chhad, gram };

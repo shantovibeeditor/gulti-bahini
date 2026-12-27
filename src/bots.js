@@ -1,5 +1,5 @@
 // Computer players: walk a coarse grid path to a goal, then aim and shoot.
-import { blocked, sees, angDiff, clamp, WEAPONS, DT, HH } from './sim.js';
+import { blocked, sees, angDiff, clamp, WEAPONS, DT, HH, GUN_Y } from './sim.js';
 
 const C = 40;
 const LEVELS = [
@@ -51,7 +51,7 @@ export function findPath(map, x1, y1, x2, y2) {
 
 export function think(p, sim) {
   const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
-  const L = LEVELS[sim.level], out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: m.bombs, assist: false };
+  const L = LEVELS[sim.level], out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: m.bombs, assist: false, scope: true, act: 0 };
   if (p.dead) { m.path = []; m.t = 0; return out; }
 
   let foe = null, fd = Infinity;
@@ -61,22 +61,23 @@ export function think(p, sim) {
     if (d < fd) { fd = d; foe = o; }
   }
   m.last = foe?.id;
-  const clear = foe && sees(sim.map, p.x, p.y - 4, foe.x, foe.y);
+  const clear = foe && sees(sim.map, p.x, p.y + GUN_Y, foe.x, foe.y);
 
   m.t -= DT;
   if (m.t <= 0) {
     m.t = .45 + Math.random() * .35;
     let gx = foe?.x ?? sim.map.w / 2, gy = foe?.y ?? 300;
-    let item = null, id = p.hp < 45 ? 1100 : p.gun === 'gulti' ? 620 : 240;
+    let item = null, id = p.hp < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
     for (const it of sim.items) {
-      if (!it.k || (it.k === 'cha' && p.hp > 70) || (p.hp < 45 && it.k !== 'cha')) continue;
+      if (!it.k || (p.gun === it.k && p.ammo > WEAPONS[it.k].ammo) || (it.k === 'cha' && p.hp > 70) || (p.hp < 45 && it.k !== 'cha')) continue;
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
     if (item) { gx = item.x; gy = item.y; }
-    else if (clear && fd < 340) { // keep some distance and keep moving
+    else if (clear && fd < (p.gun === 'sniper' ? 520 : 340)) { // keep some distance and keep moving
       if (Math.random() < .35) m.side = -m.side;
-      gx = clamp(foe.x + m.side * 260, 40, sim.map.w - 40); gy = clamp(foe.y - 60 - Math.random() * 120, 60, sim.map.h - 90);
+      const gap = p.gun === 'shotgun' ? 130 : p.gun === 'sniper' ? 420 : 260;
+      gx = clamp(foe.x + m.side * gap, 40, sim.map.w - 40); gy = clamp(foe.y - 60 - Math.random() * 120, 60, sim.map.h - 90);
     }
     if (Math.hypot(p.x - m.lx, p.y - m.ly) < 14) m.stuck++; else m.stuck = 0;
     m.lx = p.x; m.ly = p.y;
@@ -98,13 +99,13 @@ export function think(p, sim) {
     const w = WEAPONS[p.gun], t = Math.min(1, fd / w.speed);
     m.wob += DT;
     const want = clear
-      ? Math.atan2(foe.y + foe.vy * t * .4 - .5 * w.grav * t * t - p.y + 4, foe.x + foe.vx * t * .7 - p.x) + Math.sin(m.wob * 2.3) * L.err + Math.sin(m.wob * 5.1) * L.err * .5
+      ? Math.atan2(foe.y + foe.vy * t * .4 - p.y - GUN_Y - 4, foe.x + foe.vx * t * .7 - p.x) + Math.sin(m.wob * 2.3) * L.err + Math.sin(m.wob * 5.1) * L.err * .5
       : (out.mx < 0 ? Math.PI : 0);
     m.aim += clamp(angDiff(want, m.aim), -L.turn * DT, L.turn * DT);
     m.burst -= DT;
     if (m.burst <= 0) { m.fire = Math.random() < L.duty; m.burst = .3 + Math.random() * .5; if (clear && m.fire && p.bombs && fd > 170 && fd < 430 && Math.random() < L.bomb * .5) m.bombs++; }
     out.aim = m.aim; out.bomb = m.bombs;
-    out.fire = clear && m.fire && fd < L.range && Math.abs(angDiff(want, m.aim)) < .3 && !(p.gun === 'ilish' && fd < 130);
+    out.fire = clear && m.fire && fd < Math.min(L.range * (p.gun === 'sniper' ? 1.5 : 1), w.speed * w.life * .95) && Math.abs(angDiff(want, m.aim)) < .3 && !(p.gun === 'rocket' && fd < 150);
   }
   return out;
 }

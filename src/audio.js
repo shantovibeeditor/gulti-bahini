@@ -18,11 +18,17 @@ function hiss(freq, q, dur, vol, at = 0, type = 'bandpass', to = freq) {
   const t = ac.currentTime + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * .5); s.stop(t + dur + .02);
 }
+/** Gun shot: a sharp crack, a falling body of noise and a low thump. */
+function shotSound(v, bright, len, low) { hiss(bright * 1.6, .7, .018, .6 * v, 0, 'highpass'); hiss(bright, .5, len, .62 * v, 0, 'lowpass', 260); tone(low, 42, len * .7, .5 * v); }
 const FX = {
-  gulti: v => { tone(520, 160, .11, .3 * v, 'triangle'); hiss(2400, 1, .06, .22 * v); },
-  muri: v => { tone(900 + Math.random() * 300, 380, .04, .14 * v, 'square'); hiss(4200, 2, .03, .2 * v); },
-  jilapi: v => { tone(300, 760, .16, .22 * v, 'triangle'); hiss(3000, 3, .1, .12 * v); },
-  ilish: v => { hiss(500, .8, .4, .5 * v, 0, 'bandpass', 1800); tone(180, 90, .3, .3 * v, 'sawtooth'); },
+  pistol: v => shotSound(v * .8, 2600, .13, 190),
+  smg: v => shotSound(v * .55, 3200, .08, 240),
+  ak: v => shotSound(v * .8, 2200, .15, 150),
+  shotgun: v => { shotSound(v * 1.15, 1500, .32, 110); hiss(2600, 3, .04, .22 * v, .34); hiss(1900, 3, .05, .24 * v, .46); },
+  sniper: v => { shotSound(v * 1.25, 3400, .42, 130); hiss(700, .7, .7, .16 * v, .06, 'lowpass', 160); },
+  rocket: v => { hiss(420, .8, .7, .6 * v, 0, 'bandpass', 1500); tone(120, 60, .35, .4 * v); },
+  load: v => { hiss(3000, 5, .03, .35 * v); hiss(1700, 4, .05, .35 * v, .16); tone(900, 600, .03, .08 * v, 'square', .17); },
+  head: v => { tone(1500, 1450, .16, .24 * v, 'triangle'); hiss(3500, 2, .05, .25 * v); },
   toss: v => tone(260, 520, .12, .2 * v, 'triangle'),
   boom: v => { tone(170, 32, .5, .8 * v); hiss(900, .6, .55, .75 * v, 0, 'lowpass', 90); for (let i = 0; i < 5; i++) hiss(3800, 4, .03, .16 * v, .1 + Math.random() * .25); },
   hit: v => { tone(210, 110, .08, .35 * v, 'square'); hiss(1500, 1, .05, .3 * v); },

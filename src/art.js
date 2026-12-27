@@ -133,49 +133,12 @@ export function drawChar(c, i, s) {
 }
 const clampv = v => Math.max(-1.2, Math.min(1.2, v));
 
-export function drawGun(c, k, t = 0) {
-  if (k === 'muri') { // muri tin with a pipe
-    rr(c, 14, -3.5, 17, 7, 2); ink(c, '#8895a3', 2.2); rr(c, -2, -8, 19, 14, 3); ink(c, '#ffc61a'); c.fillStyle = '#e2263c'; c.fillRect(-1, -3.5, 17, 4.4);
-    for (const x of [2, 7, 12]) { disc(c, x, -9, 3); ink(c, '#fff8e8', 1.5); }
-  } else if (k === 'jilapi') { // skillet
-    line(c, INK, 7, 2, 1, 16, 1); line(c, '#6b4226', 3.6, 2, 1, 16, 1); disc(c, 23, 0, 9.5, 8.5); ink(c, '#3d4656'); c.save(); c.translate(23, 0); jilapi(c, 6.4, t * 2); c.restore();
-  } else if (k === 'ilish') { // bamboo tube, fish loaded
-    rr(c, -9, -6.5, 34, 12, 4); ink(c, '#d9a441'); line(c, '#8a5a1c', 2, 2, -6, 2, 5); line(c, '#8a5a1c', 2, 14, -6, 14, 5); c.save(); c.translate(26, -.6); ilish(c, .62, 0); c.restore();
-  } else { // gulti: forked stick, rubber band pulled back
-    line(c, '#c2283a', 2, 21, -8, 6, 0, 21, 7);
-    line(c, INK, 7.5, 11, 6, 15, 0, 21, -8); line(c, INK, 7.5, 15, 0, 22, 7); line(c, '#a5652a', 3.8, 11, 6, 15, 0, 21, -8); line(c, '#a5652a', 3.8, 15, 0, 22, 7);
-    rr(c, 3.5, -2.5, 5, 5, 1.5); ink(c, '#5b3420', 1.4);
-  }
-}
-export function jilapi(c, r, rot) {
-  c.save(); c.rotate(rot); c.beginPath();
-  for (let a = 0; a < TAU * 2.6; a += .3) { const q = r * (.16 + .84 * a / (TAU * 2.6)); c.lineTo(Math.cos(a) * q, Math.sin(a) * q); }
-  c.lineCap = 'round'; c.lineWidth = r * .52; c.strokeStyle = '#9c3d06'; c.stroke(); c.lineWidth = r * .28; c.strokeStyle = '#ffa31a'; c.stroke(); c.restore();
-}
-export function ilish(c, k, wag) {
-  c.save(); c.scale(k, k);
-  poly(c, -17, 0, -29, -10 + wag * 5, -25, wag * 4, -29, 10 + wag * 5); ink(c, '#7d93a8', 2.4 / k * .9);
-  c.beginPath(); c.moveTo(22, 1); c.quadraticCurveTo(6, -13, -19, -1.5); c.lineTo(-19, 2); c.quadraticCurveTo(4, 14, 22, 1); c.closePath(); ink(c, '#e6eef4', 2.4 / k * .9);
-  c.beginPath(); c.moveTo(19, -1.5); c.quadraticCurveTo(5, -12, -18, -1.5); c.quadraticCurveTo(3, -4, 19, -1.5); c.closePath(); ink(c, '#5e8fb5', 0);
-  line(c, '#f49ab0', 2, 8, -4, 6, 1, 8, 6); disc(c, 14, -1.5, 2.6); ink(c, '#ffd23f', 1.4); disc(c, 14.4, -1.5, 1.1); ink(c, INK, 0); c.restore();
-}
-export function drawBoma(c, t) {
-  rr(c, -7, -9, 14, 17, 2.5); ink(c, '#e2263c', 2.2); c.fillStyle = '#ffd23f'; c.fillRect(-5.8, -3.5, 11.6, 6.5); c.fillStyle = INK; for (const x of [-3.4, 0, 3.4]) c.fillRect(x - .8, -1.6, 1.6, 2.8);
-  poly(c, -7, -9, -4, -12, -1, -9, 2, -12, 5, -9, 7, -10, 7, -8, -7, -8); ink(c, '#ffb52e', 1.6);
-  if ((t * 12 | 0) % 2) { disc(c, 0, -14, 3.4); ink(c, '#fff3a6', 1.4, '#ff7a1a'); }
-}
+/** Simple shapes for the guns and pickups. The game normally shows the baked pictures (real.js); these only appear if those cannot load. */
+const SHAPE = { pistol: [[8, -4, 17, 4], [9, -1, 4, 8]], smg: [[3, -4, 20, 5], [23, -3, 6, 3], [9, 1, 4, 7], [16, 1, 3, 10], [-6, -4, 9, 2]], ak: [[4, -3, 28, 5], [32, -2, 9, 2], [-11, -1, 15, 5], [16, 2, 5, 9], [9, 2, 3, 6]], shotgun: [[4, -4, 36, 3], [16, -1, 11, 4], [-12, -2, 16, 5], [8, 1, 3, 6]], sniper: [[-12, -2, 32, 5], [20, -3, 30, 2], [6, -9, 16, 3], [8, 3, 3, 6]], rocket: [[-6, -8, 42, 7], [36, -7, 9, 5], [10, -1, 4, 7], [19, -1, 3, 6]] };
+export function drawGun(c, k) { for (const [x, y, w, h] of SHAPE[k] || SHAPE.pistol) { rr(c, x, y, w, h, 1.4); ink(c, '#4a505a', 1.6); } }
+export function drawBoma(c, t) { disc(c, 0, 2, 7, 8); ink(c, '#5d6b2c', 2.2); rr(c, -3, -9, 6, 4, 1); ink(c, '#8a929c', 1.6); if ((t * 12 | 0) % 2) { disc(c, 0, -13, 3); ink(c, '#ffb52e', 0); } }
 export function drawCha(c) {
-  poly(c, -8, -8, 8, -8, 5.6, 9, -5.6, 9); ink(c, 'rgba(255,255,255,.55)', 2.4); poly(c, -7, -4, 7, -4, 5, 7.8, -5, 7.8); ink(c, '#c26a24', 0); c.fillStyle = '#f0b27a'; c.fillRect(-7, -5, 14, 2.6); line(c, '#fff', 1.6, -4.4, -1, -3.4, 5);
+  poly(c, -8, -8, 8, -8, 5.6, 9, -5.6, 9); ink(c, 'rgba(255,255,255,.55)', 2.4); poly(c, -7, -4, 7, -4, 5, 7.8, -5, 7.8); ink(c, '#c26a24', 0);
 }
-export function drawItem(c, k, t) {
-  if (k === 'cha') { c.save(); c.scale(1.15, 1.15); drawCha(c); c.restore(); for (const x of [-3, 3]) { c.beginPath(); c.moveTo(x, -13); c.quadraticCurveTo(x + 4, -17, x + Math.sin(t * 4 + x) * 2, -22); c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.8)'; c.stroke(); } }
-  else if (k === 'boma') { c.save(); c.scale(1.2, 1.2); drawBoma(c, 0); c.restore(); }
-  else { c.save(); c.translate(-13, 0); c.rotate(-.18); drawGun(c, k, t); c.restore(); }
-}
-export function drawProj(c, k, vx, vy, t, id) {
-  if (k === 'gulti') { disc(c, 0, 0, 6); ink(c, '#a34a26', 2.2); disc(c, -1.8, -1.8, 1.6); ink(c, '#e8a27c', 0); }
-  else if (k === 'muri') { c.rotate(id); disc(c, 0, 0, 5.4, 3.8); ink(c, '#fff6de', 1.8); }
-  else if (k === 'jilapi') jilapi(c, 13, t * 14);
-  else if (k === 'ilish') { c.rotate(Math.atan2(vy, vx)); if (vx < 0) c.scale(1, -1); ilish(c, 1.05, Math.sin(t * 34)); }
-  else { c.rotate(t * 9); drawBoma(c, t); }
-}
+export function drawItem(c, k) { if (k === 'cha') drawCha(c); else if (k === 'grenade') drawBoma(c, 0); else { c.save(); c.translate(-13, 0); drawGun(c, k); c.restore(); } }
+export function drawProj(c, k, vx, vy, t) { if (k === 'rocket') { c.rotate(Math.atan2(vy, vx)); rr(c, -12, -3, 22, 6, 3); ink(c, '#5d6b2c', 1.8); } else { c.rotate(t * 9); drawBoma(c, t); } }

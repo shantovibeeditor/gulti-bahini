@@ -2,20 +2,22 @@
 const R = 58, keys = new Set();
 export class Input {
   constructor(cv, toStage) {
-    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = 0; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false;
+    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = this.loads = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false;
     const o = { passive: false };
     cv.addEventListener('pointerdown', e => this.down(e), o); window.addEventListener('pointermove', e => this.move(e), o);
     for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, e => this.up(e), o);
     for (const n of ['touchstart', 'touchmove', 'contextmenu', 'gesturestart']) cv.addEventListener(n, e => e.preventDefault(), o);
-    window.addEventListener('keydown', e => { if (!this.on || e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyG' || e.code === 'Space')) this.bombs++; keys.add(e.code); });
+    window.addEventListener('keydown', e => { if (!this.on || e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyG' || e.code === 'Space')) this.bombs++; if (!e.repeat) { if (e.code === 'KeyR') this.loads++; if (e.code === 'KeyQ') this.swaps++; if (e.code === 'KeyF' || e.code === 'ShiftLeft') this.scope = !this.scope; } keys.add(e.code); });
     window.addEventListener('keyup', e => keys.delete(e.code)); window.addEventListener('blur', () => this.reset());
   }
+  /** New match: the host counts presses from zero again. */
+  fresh() { this.reset(); this.bombs = this.swaps = this.loads = 0; this.scope = false; }
   reset() { keys.clear(); this.left = this.right = null; if (this.mouse) this.mouse.fire = false; }
   down(e) {
     if (!this.on) return; e.preventDefault();
     const [x, y, W] = this.toStage(e.clientX, e.clientY);
     for (const b of this.buttons) if (Math.hypot(x - b.x, y - b.y) < b.r + 8) { b.tap(); return; }
-    if (e.pointerType === 'mouse') { this.touch = false; this.mouse = { x, y, fire: e.button === 0 }; if (e.button === 2) this.bombs++; return; }
+    if (e.pointerType === 'mouse') { this.touch = false; this.mouse = { x, y, fire: e.button === 0 }; if (e.button === 2) { this.scope = !this.scope; this.mouse.fire = false; } return; }
     this.touch = true; const s = { id: e.pointerId, ox: x, oy: y, x, y };
     if (x < W * .45) this.left = s; else if (!this.right) this.right = s;
   }
@@ -35,7 +37,7 @@ export class Input {
     if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { this.aim = Math.atan2(b, a); fire = m > .45; } }
     else if (this.touch) { if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
     else if (this.mouse && me) { this.aim = Math.atan2(this.mouse.y - me.y, this.mouse.x - me.x); fire = this.mouse.fire; }
-    return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch };
+    return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch, scope: this.scope, act: (this.swaps & 15) | (this.loads & 15) << 4 };
   }
 }
 export const STICK = R;

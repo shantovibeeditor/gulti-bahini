@@ -4,15 +4,18 @@ import { Renderer, bn } from './render.js';
 import { Input } from './input.js';
 import { Demo, Host, Client } from './session.js';
 import { hostRoom, joinRoom } from './net.js';
-import { CHARS, drawChar, drawItem } from './art.js';
+import { CHARS } from './art.js';
+import { drawPortrait, item, peopleReady, headOf } from './real.js';
+import { photoCard } from './photo.js';
 import { unlock, play, dhol, jetSound, sound, setSound } from './audio.js';
 import { PUBLIC_URL } from './config.js';
+import { GUN_Y } from './sim.js';
 
 const $ui = document.getElementById('ui'), cv = document.getElementById('stage'), R = new Renderer(cv), input = new Input(cv, (x, y) => R.toStage(x, y));
 const params = new URLSearchParams(location.search), toLatin = s => String(s).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
-const me = { name: localStorage.getItem('gb.name') || '', char: Math.min(5, +(localStorage.getItem('gb.char') ?? Math.floor(Math.random() * 6)) || 0) };
-const who = () => ({ name: me.name.trim() || CHARS[me.char].bn, char: me.char });
-let game = new Demo(), playing = false, asking = false, lastCode = '', attempt = 0;
+const me = { name: localStorage.getItem('gb.name') || '', char: Math.min(5, +(localStorage.getItem('gb.char') ?? Math.floor(Math.random() * 6)) || 0), face: localStorage.getItem('gb.face') || '' };
+const who = () => ({ name: me.name.trim() || CHARS[me.char].bn, char: me.char, face: me.face });
+let game = new Demo(me.face), playing = false, asking = false, lastCode = '', attempt = 0; R.headOf = id => headOf((loop.from || game).faces.get(id));
 
 /** el('div.cls', {props}, ...children) */
 function el(tag, props = {}, ...kids) {
@@ -21,9 +24,10 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids.flat().filter(k => k != null && k !== false)); return n;
 }
 const btn = (label, cls, fn, more = {}) => el('button.btn' + cls, { type: 'button', onclick: () => { unlock(); play('tap'); fn(); }, ...more }, label);
-function face(i, size = 64) { const c = el('canvas', { width: size * 2, height: size * 2 }), x = c.getContext('2d'); x.scale(size / 34, size / 34); x.translate(33, 41); drawChar(x, i, { aim: 0, vx: 0, vy: 0, ground: true, t: 1.2, gun: 'gulti', walk: 0 }); c.setAttribute('aria-hidden', 'true'); return c; }
-const ARMS = [['gulti', 'গুলতি', 'গুলি শেষ হয় না'], ['muri', 'মুড়ি গান', 'একটানা ছোটে'], ['jilapi', 'জিলাপি', 'দেয়ালে লেগে ফেরে'], ['ilish', 'ইলিশ লঞ্চার', 'লাগলেই বিস্ফোরণ'], ['boma', 'চানাচুর বোমা', 'হলুদ বোতামে ছুড়ুন'], ['cha', 'গরম চা', 'শক্তি ফেরায়']];
-function icon(k) { const c = el('canvas', { width: 96, height: 80 }), x = c.getContext('2d'); x.scale(1.75, 1.75); x.translate(k === 'ilish' ? 24 : k === 'jilapi' ? 27 : 28, k === 'cha' ? 27 : 24); if (k === 'ilish' || k === 'jilapi') x.scale(.85, .85); drawItem(x, k, 1); c.setAttribute('aria-hidden', 'true'); return c; }
+/** Head-and-shoulders picture of a character, with the player's photo when there is one. */
+function face(i, size = 64, photo) { const c = el('canvas', { width: size * 2, height: size * 2 }), x = c.getContext('2d'); c.setAttribute('aria-hidden', 'true'); peopleReady.then(async () => { for (let n = 0; photo && !headOf(photo) && n < 40; n++) await new Promise(r => setTimeout(r, 50)); drawPortrait(x, i, size * 2, headOf(photo)); }); return c; }
+const ARMS = [['pistol', 'পিস্তল', 'গুলি শেষ হয় না'], ['smg', 'এসএমজি', 'কাছে খুব দ্রুত'], ['ak', 'একে রাইফেল', 'সব দূরত্বে ভালো'], ['shotgun', 'শটগান', 'কাছে ভয়ংকর'], ['sniper', 'স্নাইপার', 'স্কোপে নিখুঁত'], ['rocket', 'রকেট লঞ্চার', 'বড় বিস্ফোরণ'], ['grenade', 'গ্রেনেড', 'হলুদ বোতামে'], ['cha', 'গরম চা', 'শক্তি ফেরায়']];
+function icon(k) { const c = el('canvas', { width: 104, height: 72 }), x = c.getContext('2d'); x.translate(52, k === 'cha' ? 40 : 36); const q = k === 'cha' ? 1.7 : k === 'grenade' ? 1.9 : k === 'pistol' ? 2.7 : 1.6; x.scale(q, q); peopleReady.then(() => item(x, k, 1)); c.setAttribute('aria-hidden', 'true'); return c; }
 const guide = () => el('ul.arms', {}, ARMS.map(([k, n, d]) => el('li', {}, icon(k), el('span', {}, el('b', {}, n), d))));
 let turnedUI = false;
 function show(...nodes) { $ui.replaceChildren(...nodes); layout(); }
@@ -37,13 +41,14 @@ addEventListener('resize', layout); addEventListener('orientationchange', () => 
 
 // ---------- screens ----------
 function home(note) {
-  playing = asking = turnedUI = false; input.on = false; if (!(game instanceof Demo)) { game.close(); game = new Demo(); R.reset(); } jetSound(false); dhol(true); wake(false);
+  playing = asking = turnedUI = false; input.on = false; if (!(game instanceof Demo)) { game.close(); game = new Demo(me.face); R.reset(); } jetSound(false); dhol(true); wake(false);
   const invite = (params.get('r') || '').replace(/\D/g, '').slice(0, 5);
   const name = el('input', { id: 'nm', maxLength: 12, value: me.name, placeholder: CHARS[me.char].bn, autocomplete: 'off', spellcheck: false, oninput: e => { me.name = e.target.value; localStorage.setItem('gb.name', me.name); } });
-  const cast = el('div.cast', { role: 'group', 'aria-label': 'চরিত্র' }, CHARS.map((c, i) => el('button', { type: 'button', 'aria-pressed': String(i === me.char), onclick: () => { unlock(); play('tap'); me.char = i; localStorage.setItem('gb.char', i); name.placeholder = c.bn; [...cast.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); } }, face(i, 56), c.bn)));
+  const cast = el('div.cast', { role: 'group', 'aria-label': 'চরিত্র' }, CHARS.map((c, i) => el('button', { type: 'button', 'aria-pressed': String(i === me.char), onclick: () => { unlock(); play('tap'); me.char = i; localStorage.setItem('gb.char', i); mug.replaceChild(face(i, 60, me.face), mug.firstChild); name.placeholder = c.bn; [...cast.children].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); } }, face(i, 56, me.face), c.bn)));
+  const mug = el('button.mug', { type: 'button', onclick: () => { unlock(); play('tap'); askPhoto(); } }, face(me.char, 60, me.face), el('span', {}, el('b', {}, me.face ? 'ছবি বদলান' : 'নিজের মুখ দিন'), me.face ? 'এই মুখেই খেলবেন' : 'ছবি দিলে চরিত্রে আপনার মুখ'));
   const snd = el('button', { type: 'button', onclick: () => { setSound(!sound.on); unlock(); snd.textContent = sound.on ? 'শব্দ চালু' : 'শব্দ বন্ধ'; } }, sound.on ? 'শব্দ চালু' : 'শব্দ বন্ধ');
-  show(el('div.screen', {}, el('div.title', {}, el('h1', {}, 'গুলতি', el('span', {}, 'বাহিনী')), el('p', {}, 'সবাই মিলে ছাদে ছাদে লড়াই')),
-    el('div.board', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name, cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null,
+  show(el('div.screen', {}, el('div.title', {}, el('h1', {}, 'ইকু', el('span', {}, 'বাহিনী')), el('p', {}, 'নিজের মুখে, সবাই মিলে লড়াই')),
+    el('div.board', {}, el('div.who', {}, mug, el('div', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name)), cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null,
       el('div.row.go', {}, btn('রুম খুলুন', invite.length === 5 ? '.teal' : '', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, installHint(), snd)));
 }
 /** On the web version: iPhone users get the Home Screen steps, Android users the app file. */
@@ -55,6 +60,7 @@ function installHint() {
 }
 function card(title, ...body) { return el('div.screen', {}, el('div.board', { role: 'dialog', 'aria-label': title }, el('h2', {}, title), ...body)); }
 
+function askPhoto() { show(photoCard({ el, btn, card, char: me.char, old: me.face, done: f => { if (f !== undefined) { me.face = f; f ? localStorage.setItem('gb.face', f) : localStorage.removeItem('gb.face'); game.close(); game = new Demo(f); loop.bg = null; R.reset(); } home(); } })); }
 async function openRoom() {
   const my = ++attempt; show(card('রুম খোলা হচ্ছে', el('p.msg.dots', {}, 'একটু অপেক্ষা করুন'), btn('বাতিল', '.plain', () => { attempt++; home(); })));
   const h = new Host(who(), false, ui);
@@ -72,8 +78,8 @@ async function connect(code) {
   catch (e) { if (my === attempt) askCode(e.message === 'offline' ? 'ইন্টারনেট পাওয়া যাচ্ছে না।' : 'এই কোডে কোনো রুম পাওয়া গেল না। কোডটা মিলিয়ে দেখুন।'); }
 }
 async function share(code) {
-  const url = (PUBLIC_URL || location.origin + location.pathname) + '?r=' + code, text = `গুলতি বাহিনী খেলতে আসো! রুম কোড: ${code}`;
-  if (navigator.share) { try { await navigator.share({ title: 'গুলতি বাহিনী', text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  const url = (PUBLIC_URL || location.origin + location.pathname) + '?r=' + code, text = `ইকু বাহিনী খেলতে আসো! রুম কোড: ${code}`;
+  if (navigator.share) { try { await navigator.share({ title: 'ইকু বাহিনী', text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
   try { await navigator.clipboard.writeText(text + '\n' + url); return 'copied'; } catch { return false; }
 }
 function seg(label, opts, val, on, pick) { return el('div.opt', {}, el('div.lbl', {}, label), el('div.seg', { role: 'group', 'aria-label': label }, opts.map(([v, t]) => el('button', { type: 'button', disabled: !on, 'aria-pressed': String(v === val), onclick: () => { play('tap'); pick(v); } }, t)))); }
@@ -81,22 +87,22 @@ function seg(label, opts, val, on, pick) { return el('div.opt', {}, el('div.lbl'
 const ui = {
   lobby(L, g) {
     if (g !== game && !(g instanceof Client)) return; if (playing && g.phase === 'play') return; playing = turnedUI = asking = false; input.on = false; jetSound(false); dhol(false); const host = g instanceof Host, solo = host && g.solo, S = L.set, set = o => g.change(o);
-    const people = L.people.map(([id, name, char]) => el('li' + (id === g.meId ? '.me' : ''), {}, face(char, 34), el('span', {}, name))); if (!solo && people.length < 8) people.push(el('li.empty', {}, 'আরও ' + bn(8 - people.length) + ' জন ঢুকতে পারবে'));
+    const people = L.people.map(([id, name, char]) => el('li' + (id === g.meId ? '.me' : ''), {}, face(char, 34, g.faces.get(id)), el('span', {}, name))); if (!solo && people.length < 8) people.push(el('li.empty', {}, 'আরও ' + bn(8 - people.length) + ' জন ঢুকতে পারবে'));
     const sh = !solo && host && btn('লিংক পাঠান', '.sun.small', async () => { const r = await share(g.room.code); if (r === 'copied') { sh.textContent = 'কপি হয়েছে'; setTimeout(() => sh.textContent = 'লিংক পাঠান', 1800); } });
-    const left = solo ? el('div', {}, el('h2', {}, 'একা খেলুন'), el('p.msg', {}, input.touch ? 'বাঁ আঙুলে চলুন আর উড়ুন, ডান আঙুলে তাক করলেই গুলি।' : 'WASD দিয়ে চলুন আর উড়ুন, মাউসে গুলি, E চাপলে বোমা।'), guide())
+    const left = solo ? el('div', {}, el('h2', {}, 'একা খেলুন'), el('p.msg', {}, input.touch ? 'বাঁ আঙুলে চলুন আর উড়ুন, ডান আঙুলে তাক করলেই গুলি।' : 'WASD চলা আর ওড়া, মাউসে গুলি, E গ্রেনেড, R রিলোড, Q বন্দুক বদল, F স্কোপ।'), guide())
       : el('div', {}, el('div.row', { style: 'align-items:center' }, el('div', {}, el('div.lbl', {}, 'রুম কোড'), el('p.code', {}, host ? g.room.code : lastCode)), sh ? el('div', { style: 'flex:none' }, sh) : null), el('ul.people', {}, people));
-    const right = el('div', {}, seg('ম্যাপ', [['chhad', 'ঢাকার ছাদ'], ['gram', 'গ্রামের পুকুরপাড়']], S.map, host, v => set({ map: v })), el('div.two', {}, seg('সময়', [[2, '২ মি.'], [3, '৩ মি.'], [5, '৫ মি.']], S.min, host, v => set({ min: v })), seg('বটের জোর', [[0, 'সহজ'], [1, 'মাঝারি'], [2, 'কঠিন']], S.level, host, v => set({ level: v }))),
+    const right = el('div', {}, seg('ম্যাপ', [['nodi', 'নদী-পাহাড়'], ['chhad', 'ঢাকার ছাদ'], ['gram', 'পুকুরপাড়']], S.map, host, v => set({ map: v })), el('div.two', {}, seg('সময়', [[2, '২ মি.'], [3, '৩ মি.'], [5, '৫ মি.']], S.min, host, v => set({ min: v })), seg('বটের জোর', [[0, 'সহজ'], [1, 'মাঝারি'], [2, 'কঠিন']], S.level, host, v => set({ level: v }))),
       seg('কম্পিউটার খেলোয়াড় (বট)', (solo ? [1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5]).map(n => [n, bn(n)]), S.bots, host, v => set({ bots: v })),
       el('div.row', { style: 'margin-top:9px' }, btn('বের হন', '.plain', () => home(), { style: 'flex:0 0 34%' }), host ? btn('খেলা শুরু', '', () => g.start(), { disabled: !solo && L.people.length + S.bots < 2 }) : el('p.msg', { style: 'margin:6px 0 0' }, 'হোস্ট শুরু করলেই খেলা শুরু হবে।')));
     show(el('div.screen', {}, el('div.board.wide', {}, el('div.lob', {}, left, right))));
   },
-  play() { playing = turnedUI = true; asking = false; input.reset(); input.on = true; dhol(false); R.reset(); R.lastN = 0; show(); wake(true); if (input.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); },
+  play() { playing = turnedUI = true; asking = false; input.fresh(); input.on = true; dhol(false); R.reset(); R.lastN = 0; show(); wake(true); if (input.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); },
   over(list, mine, g) {
     input.on = false; input.reset(); jetSound(false); turnedUI = true; const host = g instanceof Host, won = list[0]?.[0] === mine; if (won) play('win');
-    show(el('div.screen', {}, el('div.board', {}, el('h2', {}, won ? 'আপনি চ্যাম্পিয়ন!' : `${list[0]?.[1]} চ্যাম্পিয়ন!`), el('ol.rank', {}, list.slice(0, 5).concat(list.slice(5).filter(r => r[0] === mine)).map(r => el('li' + (r[0] === mine ? '.me' : ''), {}, el('i', {}, bn(list.indexOf(r) + 1)), face(r[2], 40), el('span', {}, r[1]), el('b', {}, bn(r[3])), el('small', {}, bn(r[4]) + ' বার আউট')))),
+    show(el('div.screen', {}, el('div.board', {}, el('h2', {}, won ? 'আপনি চ্যাম্পিয়ন!' : `${list[0]?.[1]} চ্যাম্পিয়ন!`), el('ol.rank', {}, list.slice(0, 5).concat(list.slice(5).filter(r => r[0] === mine)).map(r => el('li' + (r[0] === mine ? '.me' : ''), {}, el('i', {}, bn(list.indexOf(r) + 1)), face(r[2], 40, g.faces.get(r[0])), el('span', {}, r[1]), el('b', {}, bn(r[3])), el('small', {}, bn(r[4]) + ' বার আউট')))),
       el('div.row', {}, btn('বের হন', '.plain', () => home()), host ? btn('আবার খেলুন', '', () => g.toLobby()) : el('p.msg', {}, 'হোস্ট আবার শুরু করবে।')))));
   },
-  lost() { turnedUI = playing; input.on = false; jetSound(false); show(card('সংযোগ কেটে গেছে', el('p.msg', {}, 'নেট বা হোস্টের ফোন বন্ধ হয়ে থাকতে পারে।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('আবার ঢুকুন', '', () => { playing = turnedUI = false; const c = lastCode; game = new Demo(); R.reset(); connect(c); })))); game = new Demo(); R.reset(); },
+  lost() { turnedUI = playing; input.on = false; jetSound(false); show(card('সংযোগ কেটে গেছে', el('p.msg', {}, 'নেট বা হোস্টের ফোন বন্ধ হয়ে থাকতে পারে।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('আবার ঢুকুন', '', () => { playing = turnedUI = false; const c = lastCode; game = new Demo(me.face); R.reset(); connect(c); })))); game = new Demo(me.face); R.reset(); },
   full() { home('রুমে ৮ জন হয়ে গেছে, আর জায়গা নেই।'); }, ended() { home('হোস্ট রুম বন্ধ করে দিয়েছে।'); },
 };
 function askLeave() { if (asking) return; asking = true; input.reset(); input.on = false; const back = () => { asking = false; input.on = true; show(); }; show(card('খেলা ছেড়ে যাবেন?', el('p.msg', {}, game instanceof Host && !game.solo ? 'আপনি হোস্ট, বের হলে সবার খেলা বন্ধ হয়ে যাবে।' : 'এই খেলার স্কোর থাকবে না।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('খেলতে থাকুন', '', back)))); }
@@ -107,8 +113,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && pl
 let prev = performance.now(), last = null;
 function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.1, Math.max(0, (now - prev) / 1000)); prev = now;
-  const live = game instanceof Demo || (playing && game.phase === 'play'), at = p => { const s = R.toScreen(p.x, p.y); return s; };
-  if (live) { last = game.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); last.leave = askLeave; } else if (!playing) { last = (loop.bg ||= new Demo()).frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); }
+  const live = game instanceof Demo || (playing && game.phase === 'play'), at = p => { return R.toScreen(p.x, p.y + GUN_Y); };
+  if (live) { loop.from = game; last = game.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); last.leave = askLeave; } else if (!playing) { loop.from = loop.bg ||= new Demo(me.face); last = loop.bg.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); }
   if (last) R.frame(last, dt, input);
 }
 if (params.has('debug')) window.gb = { get game() { return game; }, R, input, get view() { return last; } };

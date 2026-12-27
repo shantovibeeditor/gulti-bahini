@@ -16,7 +16,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .port .title { flex: none; }
 .title h1 { margin: 0; font-weight: 800; font-size: clamp(54px, 11vmax, 92px); line-height: .98; color: var(--sun); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 5px 0 var(--red)) drop-shadow(0 3px 0 var(--ink)); }
 .port .title h1 { font-size: min(19vw, 84px); }
-.title h1 span { display: block; color: var(--cream); }
+.title h1 span { display: block; margin-top: .24em; color: var(--cream); } /* room for the vowel sign under ইকু */
 .title p { display: inline-block; margin: 14px 0 0; padding: 3px 14px 1px; background: var(--teal); color: #fff; border: 3px solid var(--ink); border-radius: 8px; font-size: 16px; }
 
 /* cream board with a scalloped hood trim */
@@ -66,3 +66,12 @@ h2 { margin: 0 0 8px; font-size: 27px; font-weight: 800; line-height: 1.1; } .ms
 .port .row.go { flex-direction: column; }
 .arms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; } .arms li { display: flex; align-items: center; gap: 4px; background: var(--shade); border-radius: 9px; padding: 3px 6px 1px 3px; min-width: 0; } .arms canvas { width: 46px; flex: none; } .arms span { font-size: 13px; line-height: 1.15; } .arms b { display: block; font-size: 16px; }
 .port .board.wide { flex: none; }
+
+/* own photo on the character */
+.who { display: flex; gap: 10px; align-items: flex-end; } .who > div { flex: 1; min-width: 0; }
+.mug { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 3px 10px 3px 3px; border: 3px solid var(--ink); border-radius: 12px; background: var(--sun); color: var(--ink); text-align: left; font: 600 13px/1.2 "Baloo Da 2", sans-serif; cursor: pointer; } .mug canvas { width: 54px; height: 54px; border-radius: 8px; background: #ffe9b8; flex: none; } .mug span { max-width: 92px; } .mug b { display: block; font-size: 15px; font-weight: 800; }
+.crop { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center; } .crop > canvas { width: 200px; height: 226px; border: 3px solid var(--ink); border-radius: 12px; background: #b9c4c9; touch-action: none; cursor: grab; } .crop .side { display: grid; gap: 8px; justify-items: center; min-width: 0; } .crop .side canvas { width: 104px; height: 104px; border-radius: 12px; border: 3px solid var(--ink); background: #ffe9b8; }
+.crop input[type=range] { width: 100%; padding: 0; height: 34px; border: 0; background: none; accent-color: #0f8379; } .crop .msg { font-size: 14px; margin: 0; } .short .crop > canvas { width: 150px; height: 170px; } .short .crop .side canvas { width: 78px; height: 78px; } .short .mug canvas { width: 46px; height: 46px; }
+
+[hidden] { display: none !important; } .crop .seg { width: 100%; } .crop .seg button { font-size: 15px; padding: 7px 2px 4px; min-height: 34px; }
+@media (orientation: landscape) and (max-height: 480px) { .crop canvas:first-child { max-height: 150px; width: auto; } .crop .side { gap: 6px; } .crop .side canvas { width: 66px; height: 66px; } }
