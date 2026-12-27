@@ -19,6 +19,7 @@ face on your character.
 - "অনলাইনে খেলুন" (`src/online.js`): every host of an open room calls its code on one public MQTT topic every 3 seconds (`src/open.js`); a player joins the
   fullest one, or opens a room when there is none. Bots fill up to 4 and make room when people come. Matches start and follow each other by themselves.
 - Strangers see a name and a character. Faces are only sent in open rooms when the player says yes, rude names and phone numbers are replaced, and there is no chat.
+- `node test/install.test.mjs <built site address>` checks the Android install card; iPhones have no install event, only Safari's "Add to Home Screen"
 - `?lane=<word>` moves matching to a private topic; tests always use it. Raise the number in `BOARD` when versions can no longer play together.
 - The web link opens the install page (`src/welcome.js`) unless the game runs from its icon or the visitor chose to play in the browser (`?debug` skips it, `?land` forces it).
 - `node test/shots.mjs <dir> store` takes the pictures for that page (`public/shot-*.webp`, `public/og.jpg`). Never use a real person's face in them.

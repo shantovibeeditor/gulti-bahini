@@ -62,33 +62,48 @@ const isIOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' 
 /** Small copies of the signs people have to look for on an iPhone. */
 function sign(kind) {
   const c = el('canvas', { width: 80, height: 80 }), x = c.getContext('2d'); c.setAttribute('aria-hidden', 'true'); x.scale(2, 2); x.lineWidth = 2.4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = x.fillStyle = '#0a63d8';
-  if (kind === 'dots') for (const i of [11, 20, 29]) { x.beginPath(); x.arc(i, 20, 2.8, 0, 7); x.fill(); }
+  if (kind === 'dots' || kind === 'more') for (const i of [11, 20, 29]) { x.beginPath(); kind === 'more' ? x.arc(20, i, 2.8, 0, 7) : x.arc(i, 20, 2.8, 0, 7); x.fill(); }
   else if (kind === 'share') { x.beginPath(); x.moveTo(15, 16); x.lineTo(10, 16); x.lineTo(10, 33); x.lineTo(30, 33); x.lineTo(30, 16); x.lineTo(25, 16); x.moveTo(20, 25); x.lineTo(20, 6); x.moveTo(14.5, 11); x.lineTo(20, 5.5); x.lineTo(25.5, 11); x.stroke(); }
   else { x.beginPath(); x.moveTo(13, 8); x.lineTo(27, 8); x.quadraticCurveTo(32, 8, 32, 13); x.lineTo(32, 27); x.quadraticCurveTo(32, 32, 27, 32); x.lineTo(13, 32); x.quadraticCurveTo(8, 32, 8, 27); x.lineTo(8, 13); x.quadraticCurveTo(8, 8, 13, 8); x.moveTo(20, 14); x.lineTo(20, 26); x.moveTo(14, 20); x.lineTo(26, 20); x.stroke(); }
   return c;
 }
-const TRAP = /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Snapchat|Line\//.test(UA), pageUrl = () => PUBLIC_URL || location.origin + location.pathname;
+const TRAP = /CriOS|FxiOS|EdgiOS|OPT\/|GSA\/|FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Snapchat|Line\//.test(UA), pageUrl = () => PUBLIC_URL || location.origin + location.pathname;
 /** Opened inside another app: nothing can be installed from there, so the link has to move to the real browser. */
-function trapCard(name) { const url = pageUrl(), b = btn('লিংক কপি করুন', '', async () => { try { await navigator.clipboard.writeText(url); b.textContent = 'কপি হয়েছে'; } catch { prompt('লিংকটা কপি করুন', url); } }); show(card(`আগে ${name}-${name === 'Safari' ? 'তে' : 'এ'} খুলুন`, el('p.msg', {}, `এই পাতা এখন অন্য অ্যাপের ভেতরে খোলা, এখান থেকে ইনস্টল হয় না। লিংকটা কপি করে ${name}-${name === 'Safari' ? 'তে' : 'এ'} খুলুন।`), el('div.row', {}, btn('পেছনে', '.plain', welcome), b))); }
+function trapCard(name) { const url = pageUrl(), b = btn('লিংক কপি করুন', '', async () => { try { await navigator.clipboard.writeText(url); b.textContent = 'কপি হয়েছে'; } catch { prompt('লিংকটা কপি করুন', url); } }); show(card(`আগে ${name}-${name === 'Safari' ? 'তে' : 'এ'} খুলুন`, el('p.msg', {}, `এখান থেকে ইনস্টল হয় না। লিংক কপি করুন, ${name} খুলে ওপরের ঠিকানার ঘরে পেস্ট করুন, তারপর আবার ইনস্টল চাপুন।`), el('div.row', {}, btn('পেছনে', '.plain', welcome), b))); }
 const step = (k, ...t) => el('li', {}, k ? sign(k) : null, el('span', {}, ...t));
 function installCard() {
   // pages opened inside Messenger, Facebook and the like have no "Add to Home Screen"
   if (isIOS && (TRAP || !/Safari\//.test(UA))) return trapCard('Safari');
   if (!isIOS) return phoneCard('iPhone-এ ইনস্টল', 'iPhone-এর ক্যামেরা দিয়ে এই কোড স্ক্যান করুন, লিংকটা Safari-তে খুলবে।');
-  show(card('iPhone-এ ইনস্টল', el('ol.steps', {}, step('dots', 'নিচে ', el('b', {}, 'তিন ফোঁটা'), ' চাপুন (না থাকলে বাদ)।'), step('share', el('b', {}, 'Share'), ' চাপুন।'), step('add', 'নিচে নেমে ', el('b', {}, 'Add to Home Screen'), ', তারপর ', el('b', {}, 'Add'), '।')),
-    el('p.msg', { style: 'font-size:14px;margin:6px 0 8px' }, 'এরপর আইকন থেকে খুলে সেখানেই নাম আর ছবি দিন।'), btn('ঠিক আছে', '', welcome)));
+  show(card('iPhone-এ ইনস্টল', el('ol.steps', {}, step('dots', 'নিচে ', el('b', {}, 'তিন ফোঁটা'), ' চাপুন (না থাকলে বাদ)।'), step('share', el('b', {}, 'Share'), ' চাপুন।'), step('add', 'তালিকা ', el('b', {}, 'ওপরে টেনে'), ' নিচে নামুন, ', el('b', {}, 'Add to Home Screen'), ', তারপর ', el('b', {}, 'Add'), '।')),
+    el('p.msg', { style: 'font-size:14px;margin:6px 0 8px' }, 'এরপর আইকন থেকে খুলে সেখানেই নাম আর ছবি দিন।'), el('div.row', {}, btn('অপশনটা নেই?', '.sun', missingCard), btn('ঠিক আছে', '', welcome))));
+}
+/** "Add to Home Screen" is hidden in some lists, and missing altogether when a chat app opened the link in its own small Safari (which looks just like the real one to us). */
+function missingCard() {
+  const url = pageUrl(), copy = btn('লিংক কপি', '', async () => { try { await navigator.clipboard.writeText(url); copy.textContent = 'কপি হয়েছে'; } catch { prompt('লিংকটা কপি করুন', url); } });
+  show(card('অপশনটা না পেলে', el('ol.steps.num', {}, step('', 'WhatsApp বা অন্য অ্যাপ থেকে খুলেছেন? ', el('b', {}, 'লিংক কপি'), ' করে নিজে ', el('b', {}, 'Safari'), ' খুলে পেস্ট করুন।'), step('', 'Share-এর তালিকার একদম নিচে ', el('b', {}, 'Edit Actions'), ' চাপুন।'), step('', el('b', {}, 'Add to Home Screen'), '-এর পাশে ', el('b', {}, '+'), ' চাপুন, এবার তালিকায় আসবে।')), el('div.row', { style: 'margin-top:12px' }, btn('পেছনে', '.plain', installCard), copy)));
 }
 /** Chrome on Android can install the page in one tap; everyone else on Android gets the app file. */
-let oneTap = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); oneTap = e; }); addEventListener('appinstalled', () => { oneTap = null; if ($ui.querySelector('.land-page')) show(card('ইনস্টল হয়েছে', el('p.msg', {}, 'এখন ফোনের স্ক্রিনে ইকু বাহিনীর আইকন থেকে খেলুন।'), btn('ঠিক আছে', '', welcome))); });
+let oneTap = null, tapReady = null, tapped = false; addEventListener('beforeinstallprompt', e => { e.preventDefault(); oneTap = e; tapReady?.(); }); addEventListener('appinstalled', () => { oneTap = null; if (!playing && !$ui.querySelector('#nm')) show(card('ইনস্টল হয়েছে', el('p.msg', {}, 'এখন ফোনের স্ক্রিনে ইকু বাহিনীর আইকন থেকে খেলুন।'), btn('ঠিক আছে', '', welcome))); });
 async function installAndroid() {
   if (!/Android/.test(UA)) return phoneCard('Android-এ ইনস্টল', 'Android ফোনের ক্যামেরা দিয়ে এই কোড স্ক্যান করুন।');
   if (TRAP || /; wv\)/.test(UA)) return trapCard('Chrome');
-  if (oneTap) { const e = oneTap; oneTap = null; e.prompt(); const r = await e.userChoice.catch(() => null); if (r?.outcome === 'accepted') return; }
-  apkCard();
+  const box = chromeBox(), used = !oneTap && tapped; chromeCard(used); // the card waits under Chrome's window, so nobody is left with an empty screen
+  if (await box) show(card('ইনস্টল হচ্ছে', el('p.msg', {}, 'কয়েক সেকেন্ড পর ফোনের স্ক্রিনে ইকু বাহিনীর আইকন আসবে, সেখান থেকে খুলুন।'), btn('ঠিক আছে', '', welcome)));
+}
+/** Chrome's own install window. It may only open right after a tap. True when the person said yes. */
+async function chromeBox() { if (!oneTap) return false; const e = oneTap; oneTap = null; tapped = true; try { await e.prompt(); return (await e.userChoice).outcome === 'accepted'; } catch { return false; } }
+/** Chrome only offers its window after about 30 seconds on the page, so the button counts down and the way through the menu is shown next to it. */
+function chromeCard(used) {
+  const can = 'onbeforeinstallprompt' in window, go = btn('', '', async () => { if (await chromeBox() || !node.isConnected) return; go.hidden = true; note.textContent = 'ওপরের ধাপ দিয়েও ইনস্টল হবে।'; }, { disabled: true }), note = el('p.tiny', {}), node = card('Android-এ ইনস্টল', go, el('p.msg.or', {}, can ? 'অপেক্ষা না করে এভাবেও হয়:' : 'এভাবে ইনস্টল করুন:'),
+    el('ol.steps', {}, step('more', 'ব্রাউজারের ', el('b', {}, 'তিন ফোঁটা'), ' চাপুন।'), step('add', el('b', {}, 'Install app'), ' বা ', el('b', {}, 'Add to Home screen'), ', তারপর ', el('b', {}, 'Install'), '।')), note, el('div.row', {}, btn('পেছনে', '.plain', welcome), btn('APK ফাইল', '.plain', apkCard)));
+  const late = () => { go.hidden = true; note.textContent = 'সরাসরি বোতামটা এই ফোনে এল না, ওপরের ধাপে করুন। আগে ইনস্টল করা থাকলে আইকন থেকে খুলুন।'; }, ready = () => { go.disabled = false; go.textContent = 'ইনস্টল করুন'; };
+  show(node); if (!can) { go.hidden = true; return; } if (used && !oneTap) { go.hidden = true; tapReady = () => { go.hidden = false; ready(); }; return; } const end = Math.max(performance.now() + 4000, 32000);
+  const tick = () => { if (!node.isConnected) { clearInterval(t); tapReady = null; return; } if (!go.disabled || go.hidden) return; const left = Math.ceil((end - performance.now()) / 1000); if (left < -8) late(); else go.textContent = left > 0 ? `ইনস্টল তৈরি হচ্ছে ${bn(left)}` : 'আর একটু…'; }, t = setInterval(tick, 250); tapReady = ready; oneTap ? ready() : tick();
 }
 function apkCard() {
   const url = pageUrl() + 'gulti-bahini.apk', get = el('a.btn', { href: url, download: '' }, 'ডাউনলোড');
-  show(card('Android-এ ইনস্টল', el('ol.steps.num', {}, step('', el('b', {}, 'ডাউনলোড'), ' চাপুন, শেষ হলে ফাইলটা খুলুন।'), step('', 'ফোন অনুমতি চাইলে ', el('b', {}, 'Allow from this source'), ' চালু করুন।'), step('', el('b', {}, 'Install'), ' চাপুন।')), el('p.msg', { style: 'font-size:14px;margin:6px 0 8px' }, 'অ্যাপটা Play Store-এ নেই, তাই ফোন একবার জিজ্ঞেস করে।'), el('div.row', {}, btn('পেছনে', '.plain', welcome), get)));
+  show(card('Android-এ ইনস্টল', el('ol.steps.num', {}, step('', el('b', {}, 'ডাউনলোড'), ' চাপুন, শেষ হলে ফাইলটা খুলুন।'), step('', 'ফোন অনুমতি চাইলে ', el('b', {}, 'Allow from this source'), ' চালু করুন।'), step('', el('b', {}, 'Install'), ' চাপুন।')), el('p.msg', { style: 'font-size:14px;margin:6px 0 8px' }, 'অ্যাপটা Play Store-এ নেই, তাই ফোন একবার জিজ্ঞেস করে।'), el('div.row', {}, btn('পেছনে', '.plain', () => installAndroid()), get)));
 }
 function phoneCard(title, msg) { show(card(title, el('div.scan', {}, qrCanvas(pageUrl(), 8), el('p.msg', {}, msg)), btn('ঠিক আছে', '', welcome))); }
 /** First thing people see on the web: how to install. Inside the installed app the game opens directly. */

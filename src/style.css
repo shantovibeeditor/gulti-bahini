@@ -101,3 +101,4 @@ h2 { margin: 0 0 8px; font-size: 27px; font-weight: 800; line-height: 1.1; } .ms
 .land .bar { right: auto; left: max(18px, var(--sl)); }
 .land.short .sheet .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .land.short .sheet .stack > * { margin: 0; } .land.short .sheet .stack > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 .people li small { display: block; font-size: 11px; line-height: 1; color: #b3132f; }
+.or { margin: 14px 0 6px; font-size: 16px; } .short .or { margin: 9px 0 4px; }
