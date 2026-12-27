@@ -1,6 +1,7 @@
 // Strangers meeting online, over the real internet but on a private lane so real players are never disturbed.
 // Usage: node test/online.test.mjs <group|few> [screenshot dir]. test/net-all.sh runs both parts side by side.
 import puppeteer from 'puppeteer-core';
+// Class names are shortened in the published version, so never test for them.
 const URL0 = process.env.URL || 'http://localhost:5190/', part = process.argv[2] || 'group', out = process.argv[3], lane = 't' + Math.random().toString(36).slice(2, 10);
 const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
 const wait = ms => new Promise(r => setTimeout(r, ms)); let bad = 0; const t0 = Date.now(), ok = (c, m) => { console.log(`[${part} ${((Date.now() - t0) / 1000).toFixed(0)}s] ${c ? 'ok   ' : 'FAIL '}${m}`); if (!c) bad++; }, all = [];
@@ -9,7 +10,7 @@ const phone = async (name, show, q = '') => { const c = await browser.createBrow
 const FACE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const click = (p, t) => p.evaluate(t => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(t)); if (!b) throw new Error('no button ' + t + ' in: ' + document.getElementById('ui').textContent.slice(0, 120)); b.click(); }, t);
 const until = (p, f, ms = 25000, ...a) => p.waitForFunction(f, { timeout: ms, polling: 100 }, ...a), snap = (p, n) => out && p.screenshot({ path: `${out}/online-${n}.png` });
-const go = async p => { await click(p, 'অনলাইনে'); await click(p, 'খেলোয়াড় খুঁজুন'); }, humans = p => p.evaluate(() => (gb.game.people || [...gb.game.roster.keys()].filter(k => k[0] !== 'b')).length), kind = p => p.evaluate(() => gb.game.constructor.name + ' ' + (gb.game.link?.kind || ''));
+const go = async p => { await click(p, 'অনলাইনে'); await click(p, 'খেলোয়াড় খুঁজুন'); }, humans = p => p.evaluate(() => (gb.game.people || [...gb.game.roster.keys()].filter(k => k[0] !== 'b')).length), kind = p => p.evaluate(() => gb.game.link ? 'guest ' + gb.game.link.kind : gb.game.people ? 'host' : 'menu');
 try {
   if (part === 'group') {
   // two people press the button at the same moment: they must end up together
@@ -30,12 +31,12 @@ try {
   } else {
   // nobody there: starts with bots after a short wait
   const e = await phone('একা', false, 'x'); await go(e); await until(e, () => gb.game.open && gb.game.phase === 'lobby', 20000); await snap(e, 'alone'); await until(e, () => gb.game.phase === 'play', 20000); ok(await e.evaluate(() => gb.game.sim.players.size) === 4, 'alone: the match starts with three bots');
-  await until(e, () => gb.view.leave); await e.evaluate(() => gb.view.leave()); await click(e, 'বের হন'); await wait(800); ok(await e.evaluate(() => !!document.querySelector('#nm') && gb.game.constructor.name === 'Demo'), 'leaving goes back to the first screen');
+  await until(e, () => gb.view.leave); await e.evaluate(() => gb.view.leave()); await click(e, 'বের হন'); await wait(800); ok(await e.evaluate(() => !!document.querySelector('#nm') && !gb.game.people && !gb.game.link), 'leaving goes back to the first screen');
   // back to the first map before the second one has loaded: must not draw pictures that were thrown away (dev server only)
   const m = await phone('ম্যাপ', false, 'z'), r = await m.evaluate(async () => { let w; try { w = await import('/src/real.js'); } catch { return 'skipped'; } while (!w.world('nodi')) await new Promise(q => setTimeout(q, 50)); w.world('chhad'); return w.world('nodi') === null; }); ok(r === true || r === 'skipped', 'quick map change is safe'); await m.close();
   // two phones that can only reach each other through the relay
   const [f, g] = await Promise.all([phone('এক', true, '&net=relay'), phone('দুই', true, '&net=relay')]); await go(f); await wait(1500); await go(g); await Promise.all([f, g].map(p => until(p, () => gb.game.open && gb.game.phase === 'play' && (gb.game.people?.length === 2 || gb.game.snaps?.length > 5), 45000)));
-  const w = await f.evaluate(() => !!gb.game.link) ? f : g; ok(await kind(w) === 'Client relay', 'two phones meet through the relay'); await until(w, () => [...gb.game.roster.keys()].some(id => id !== gb.game.meId && gb.game.faceOf(id)), 12000); ok(true, 'faces arrive through the relay too');
+  const w = await f.evaluate(() => !!gb.game.link) ? f : g; ok(await kind(w) === 'guest relay', 'two phones meet through the relay'); await until(w, () => [...gb.game.roster.keys()].some(id => id !== gb.game.meId && gb.game.faceOf(id)), 12000); ok(true, 'faces arrive through the relay too');
   // no internet: a clear message instead of an endless search
   const h = await phone('নেটছাড়া', false, 'y'); await h.setOfflineMode(true); await go(h); await until(h, () => /ইন্টারনেট পাওয়া যাচ্ছে না/.test(document.getElementById('ui').textContent), 40000); ok(true, 'without internet there is a clear message');
   }
