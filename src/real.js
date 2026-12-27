@@ -2,6 +2,7 @@
 // If a picture is missing or still loading, callers fall back to the drawn cartoon look.
 import { TAU, disc, drawChar, drawGun, drawItem, drawProj, drawBoma } from './art.js';
 import { goodFace } from './session.js';
+import { RUN } from './sim.js';
 import { HEADW, HEADH, CHIN, FACEH, unpackHead } from './toon.js';
 
 const FILES = import.meta.glob('./real/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -23,7 +24,7 @@ let now = null;
 export function world(id) {
   const w = WORLD[id]; if (!w) { now = null; return null; } if (now === w) return w; const names = [...w.level, w.sky, ...w.far.map(f => f[0])];
   for (const o of Object.keys(WORLD)) if (o !== id) for (const n of [...WORLD[o].level, ...WORLD[o].far.map(f => f[0])]) if (pics[n]) { pics[n].close?.(); delete pics[n]; delete jobs[n]; }
-  need(...names); return names.every(n => pics[n]) ? now = w : null;
+  need(...names); return now = names.every(n => pics[n]) ? w : null; // null while loading, or going back to the last map would draw its closed pictures
 }
 export function drawSky(c, w, VW, VH) { const s = pics[w.sky], h = Math.max(VH, VW * s.height / s.width); c.drawImage(s, 0, 0, VW, h); }
 export function drawFar(c, w, cx, drop, VW, VH) { for (const [n, pw, ph, f, up] of w.far) { const p = pics[n], y = VH - ph + drop * f - up; for (let x = -((cx * f % pw + pw) % pw); x < VW; x += pw) c.drawImage(p, x, y, pw, ph); } }
@@ -77,12 +78,12 @@ const FR = { w: 62, h: 58, x0: -31, y0: -30, k: 4 }, NECK = [[.9, -28], [-1.1, -
 /** How big people are drawn: a little smaller than baked, standing on the same feet. */
 const BIG = .9;
 const gunPic = (c, g) => c.drawImage(pics.guns, Math.max(0, GUNS.indexOf(g)) * 330, 0, 330, 130, -14, -13, 66, 26);
-/** Same call as drawChar. `s.head` is the photo head, without one the player wears a helmet. */
+/** Same call as drawChar. `s.head` is the photo head, without one the player wears a helmet. `s.turn` runs from 1 (right) to -1 (left), so a turn takes a moment. */
 export function drawPerson(c, i, s) {
   if (!people()) return drawChar(c, i, s); i %= 6;
-  const f = Math.cos(s.aim) < 0 ? -1 : 1, a = f > 0 ? s.aim : Math.PI - s.aim, v = s.vx * f / 285, run = s.ground && Math.abs(v) > .12, stride = ((s.walk * (v < 0 ? -1 : 1) / TAU * 8) % 8 + 8) % 8;
+  const turn = s.turn ?? (Math.cos(s.aim) < 0 ? -1 : 1), f = turn < 0 ? -1 : 1, up = (s.dir ?? f) > 0 ? s.aim : Math.PI - s.aim, a = Math.atan2(Math.sin(up), Math.cos(up)), v = s.vx * f / RUN, run = s.ground && Math.abs(v) > .12, stride = ((s.walk * (v < 0 ? -1 : 1) / TAU * 8) % 8 + 8) % 8;
   const pose = s.dead ? 11 : !s.ground ? (s.vy < 40 ? 9 : 10) : run ? 1 + Math.floor(stride) : 0, [nx, ny] = NECK[pose];
-  c.save(); c.translate(0, 26); c.scale(f * BIG, BIG); c.translate(0, -26); c.imageSmoothingQuality = 'medium'; c.rotate(s.ground ? 0 : v * .16); if (!run && s.ground) c.translate(0, Math.sin(s.t * 2.6 + i) * .25);
+  c.save(); c.translate(0, 26); c.scale(f * BIG * Math.max(.45, Math.sin(Math.abs(turn) * Math.PI / 2)), BIG); c.translate(0, -26); c.imageSmoothingQuality = 'medium'; c.rotate(s.ground ? 0 : v * .16); if (!run && s.ground) c.translate(0, Math.sin(s.t * 2.6 + i) * .25);
   if (s.jet) { for (const [w, col, h] of [[7.5, 'rgba(255,120,30,.55)', 24], [4.6, 'rgba(255,190,70,.9)', 16], [2.4, '#fff6d8', 10]]) { const L = h * (.75 + Math.random() * .5); c.beginPath(); c.moveTo(-15 - w / 2, 5); c.quadraticCurveTo(-15 - w * .7, 5 + L * .5, -15 - v * 5, 5 + L); c.quadraticCurveTo(-15 + w * .7, 5 + L * .5, -15 + w / 2, 5); c.closePath(); c.fillStyle = col; c.fill(); } }
   const sh = [nx - .6, ny + 15.5], arm = n => c.drawImage(pics.arms, n * 144, i * 112, 144, 112, -8, -18, 36, 28), tilt = Math.max(-.5, Math.min(.5, a * .45));
   const inArm = fn => { c.save(); c.translate(sh[0], sh[1]); c.rotate(s.dead ? 1.1 : a); c.translate(-(s.kick || 0) * 4, 0); fn(); c.restore(); };

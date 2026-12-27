@@ -62,13 +62,13 @@ export async function hostRoom(onLink) {
   const relayUp = (async () => { for (let i = 0; i < 6 && !closed && !r; i++) try { await openRelay(); } catch { await wait(1000 + i * 1500); } })();
   if (!peer) { await relayUp; if (!r) throw new Error('offline'); }
   const wake = () => { if (document.visibilityState === 'visible' && peer?.disconnected && !peer.destroyed) peer.reconnect(); }; document.addEventListener('visibilitychange', wake);
-  return { code, close() { closed = true; document.removeEventListener('visibilitychange', wake); r?.close(); peer?.destroy(); } };
+  return { code, direct: !!peer, close() { closed = true; document.removeEventListener('visibilitychange', wake); r?.close(); peer?.destroy(); } };
 }
 
 async function again(fn) { try { return await fn(); } catch { await wait(600); return fn(); } }
 
 /** Joins a room by code. Resolves with a Link, or rejects with 'notfound' / 'offline'. */
-export function joinRoom(code, { force } = {}) {
+export function joinRoom(code, { force, limit = 32000 } = {}) {
   let peer, done = false, missing = false, online = false;
   return new Promise((resolve, reject) => {
     const win = l => { if (done) { l.close(); return; } done = true; resolve(l); };
@@ -79,7 +79,7 @@ export function joinRoom(code, { force } = {}) {
       try {
         const me = Math.random().toString(36).slice(2, 12).padEnd(10, '0'); let l;
         const r = await again(() => relay(code, '/c/' + me, m => { if (m.t === 'hi') { if (!l) { l = new Link('relay', o => r.send('/h', { c: me, d: o }), () => { r.send('/h', { c: me, bye: 1 }); r.close(); }); l.raw = b => r.raw('/h', me, b); win(l); if (l.open) peer?.destroy(); } } else if (m.raw) l?.gotRaw(m.raw); else l?.got(m); }, () => l?.drop()));
-        online = true; for (let i = 0; i < 12 && !done; i++) { r.send('/h', { c: me, hi: 1 }); await wait(1600); } if (!done) { r.close(); fail('notfound'); }
+        online = true; for (let i = 0; i < 12 && !done; i++) { r.send('/h', { c: me, hi: 1 }); await wait(1600); } if (!l) r.close(); if (!done) fail('notfound');
       } catch { fail(missing || online ? 'notfound' : 'offline'); }
     };
     if (force !== 'relay') {
@@ -87,6 +87,6 @@ export function joinRoom(code, { force } = {}) {
       peer.on('open', () => { online = true; const c = peer.connect(PRE + code, { serialization: 'json', reliable: false }); c.on('open', () => { const l = wrap(c), end = l._close; l._close = () => { end(); setTimeout(() => peer.destroy(), 300); }; win(l); }); });
       peer.on('error', e => { if (e.type === 'peer-unavailable') missing = true; if (done) return; viaRelay(); }); setTimeout(viaRelay, 3500);
     } else viaRelay();
-    setTimeout(() => fail(missing ? 'notfound' : online ? 'notfound' : 'offline'), 32000);
+    setTimeout(() => fail(missing ? 'notfound' : online ? 'notfound' : 'offline'), limit);
   });
 }

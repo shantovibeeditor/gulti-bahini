@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 5190 --strictPort --host",
     "build": "vite build",
-    "test": "node test/sim.test.mjs && node test/pack.test.mjs",
+    "test": "node test/sim.test.mjs && node test/pack.test.mjs && node test/open.test.mjs",
     "test:net": "sh test/net-all.sh"
   },
   "dependencies": {

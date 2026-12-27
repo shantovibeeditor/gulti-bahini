@@ -3,7 +3,8 @@ import { MAPS } from './maps.js';
 import { think } from './bots.js';
 
 export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
-const RUN = 285, GRAV = 1350, JET = 2750, UP_MAX = 410, FALL_MAX = 780, HOP = 330, STEP_UP = 34, FUEL_SEC = 2.7;
+export const RUN = 205;
+const GRAV = 1150, JET = 2250, UP_MAX = 325, FALL_MAX = 640, HOP = 295, STEP_UP = 34, FUEL_SEC = 3.4; // a full tank still reaches as high as the maps need
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
 // mag: rounds in the gun, ammo: spare rounds (-1 = endless), load: seconds to reload, zoom: how much more the scope shows, tip: hand to muzzle
@@ -27,7 +28,7 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 
 /** Moves one player for one tick. Must stay free of outside state so host and client agree. */
 export function stepBody(p, i, map) {
-  const acc = (p.ground ? 2700 : 1650) * DT;
+  const acc = (p.ground ? 1400 : 850) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
   p.vx += clamp(i.mx * RUN - p.vx, -acc, acc);
   const up = i.my < -.3;
   if (up && p.ground && !p.held) p.vy = -HOP;

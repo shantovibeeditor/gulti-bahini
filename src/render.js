@@ -11,8 +11,11 @@ export const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭�
 const cache = new Map(), PLAIN = new Map([['far', []]]);
 function art(map) { const w = real.world(map.id); if (w) { cache.clear(); return w; } if (!SKY[map.id]) return PLAIN; if (cache.get('id') !== map.id) { cache.clear(); cache.set('id', map.id); cache.set('level', paintLevel(map, 1.25)); cache.set('far', paintFar(map)); } return cache; }
 
+/** Moves v[0] towards `to` like a soft spring: starts gently and stops gently. v[1] is its speed, T roughly the time it takes. */
+function ease(v, to, T, dt) { const w = 2 / T, x = w * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), d = v[0] - to, q = (v[1] + w * d) * dt; v[1] = (v[1] - w * q) * e; v[0] = to + (d + q) * e; return v[0]; }
+
 export class Renderer {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.walk = new Map(); this.kick = new Map(); this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.resize(); }
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.resize(); }
 
   /** The stage is always landscape. In portrait the canvas is turned, so rotation lock on the phone does not matter. */
   resize() {
@@ -25,7 +28,7 @@ export class Renderer {
   headOf() { return null; }
   toStage(x, y) { return this.turned ? [y, innerWidth - x, this.W, this.H] : [x, y, this.W, this.H]; }
   toScreen(x, y) { return { x: (x - this.cam.x) * this.zoom, y: (y - this.cam.y) * this.zoom }; }
-  reset() { this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.snap = true; }
+  reset() { this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.snap = true; }
 
   bit(o) { if (this.bits.length < 260) this.bits.push({ life: .5, max: o.life || .5, g: 0, r: 4, vx: 0, vy: 0, rot: 0, vr: 0, ...o }); }
   burst(x, y, n, speed, make) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = speed * (.3 + Math.random() * .7); this.bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, ...make(i) }); } }
@@ -36,7 +39,7 @@ export class Renderer {
     for (const e of list) {
       const [n, a, b] = e;
       if (n === 'shot') {
-        const [, , , x, y, an] = e, r = an / 100, big = b === 'shotgun' || b === 'sniper' || b === 'rocket', back = Math.cos(r) < 0 ? 1 : -1; play(b, vol(x, y) * (a === view.me ? 1 : .55)); this.kick.set(a, big ? 1.6 : 1); this.flash.set(a, 1); if (a === view.me && !view.demo) this.shake = Math.min(9, this.shake + (big ? 5 : 1.2));
+        const [, , , x, y, an] = e, r = an / 100, big = b === 'shotgun' || b === 'sniper' || b === 'rocket', back = Math.cos(r) < 0 ? 1 : -1; play(b, vol(x, y) * (a === view.me ? 1 : .55)); this.kick.set(a, big ? 1.6 : 1); this.flash.set(a, 1); if (a === view.me && !view.demo) { if (big) this.shake = Math.min(3, this.shake + 2.2); }
         this.burst(x, y, big ? 6 : 2, 60, () => ({ vx: Math.cos(r) * 90 + Math.random() * 50 - 25, vy: Math.sin(r) * 90 + Math.random() * 50 - 25, life: big ? .5 : .28, r: big ? 9 : 5, g: -40, col: '#d9d4cc', puff: 1 }));
         if (b !== 'rocket') this.bit({ x: x - Math.cos(r) * 24, y: y - Math.sin(r) * 24 - 3, vx: back * (70 + Math.random() * 60), vy: -150 - Math.random() * 90, life: .55, r: b === 'shotgun' ? 2.6 : 1.7, g: 900, vr: 22, col: b === 'shotgun' ? '#c23a2a' : '#e3b04b', stick: 1 });
       }
@@ -44,11 +47,11 @@ export class Renderer {
       else if (n === 'load') { const p = by(a); if (p) play('load', vol(p.x, p.y) * (a === view.me ? 1 : .35)); }
       else if (n === 'pop') { const [, , x, y] = e; this.burst(x, y, a === 'shotgun' ? 1 : 3, 190, () => ({ life: .22, r: 1.3, g: 500, col: '#ffdf9a' })); this.bit({ x, y, vy: -18, life: .4, r: 7, col: '#cdbb9d', puff: 1 }); }
       else if (n === 'boom') {
-        const [, , x, y] = e; play('boom', vol(x, y)); this.shake = Math.min(14, this.shake + 13 * vol(x, y)); this.pops.push({ x, y, t: 0, R: a === 'rocket' ? 105 : 120 });
+        const [, , x, y] = e; play('boom', vol(x, y)); this.shake = Math.min(8, this.shake + 8 * vol(x, y)); this.pops.push({ x, y, t: 0, R: a === 'rocket' ? 105 : 120 });
         this.burst(x, y, 14, 120, i => ({ life: .8 + Math.random() * .7, r: 24 + Math.random() * 16, g: -90, col: i % 3 ? '#6d655e' : '#3c3836', puff: 1 }));
         this.burst(x, y, 22, 560, i => ({ life: .7, r: i % 3 ? 1.8 : 3.4, g: 900, vr: 14, col: ['#ffd27a', '#ff9a3c', '#7a6a58'][i % 3], stick: i % 2 }));
       }
-      else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(10, this.shake + 3); }
+      else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(3, this.shake + 1); }
       else if (n === 'ko') {
         const [, , , k, x, y, vx, vy, head] = e, p = by(a), q = by(b); if (!p) continue; play('ko', vol(x, y)); if (b === view.me && a !== b) play('win', .7);
         this.dolls.push({ i: p.char, id: a, x, y, vx: vx * .6, vy: Math.min(vy, 0) * .5 - 420, rot: 0, vr: (vx < 0 ? -1 : 1) * 9, t: 0 }); this.burst(x, y, 8, 110, () => ({ life: .7, r: 16, g: -50, col: '#e6ddcf', puff: 1 }));
@@ -59,18 +62,30 @@ export class Renderer {
     }
   }
 
+  /** How a player is shown: turns take a moment, small steps are climbed smoothly, and a bump in the ground is not a jump. */
+  pose(p, dt) {
+    const s = Math.cos(p.aim); let l = this.look.get(p.id); if (!l) this.look.set(p.id, l = { dir: s < 0 ? -1 : 1, turn: s < 0 ? -1 : 1, y: p.y, up: 0, air: 0 });
+    if (s * l.dir < -.12) l.dir = -l.dir; l.turn += Math.max(-dt * 13, Math.min(dt * 13, l.dir - l.turn)); // -.12: aiming straight up must not flip back and forth
+    const hop = p.y - l.y; if (Math.abs(hop) > 5 + Math.abs(p.vy) * dt * 1.6 && Math.abs(hop) < 60) l.up -= hop; l.y = p.y; l.up *= Math.exp(-dt * 15); l.air = p.ground ? 0 : l.air + dt;
+    return { ...p, y: p.y + l.up, turn: l.turn, dir: l.dir, ground: p.ground || (!p.jet && l.air < .09) };
+  }
+
   frame(view, dt, input) {
     const { c, W, H } = this, map = view.map, A = art(map), pic = !(A instanceof Map), me = view.players.find(p => p.id === view.me); this.t += dt;
     this.slow = this.slow * .97 + (dt > .037 ? 1 : 0) * .03; if (this.slow > .55 && this.q > 1.1 && this.t > 4) { this.q = Math.max(1, this.q - .35); this.slow = 0; this.resize(); }
     // camera
-    const far = input?.scope && me && !me.dead && !view.demo ? WEAPONS[me.gun].zoom : 1, f = this.snap ? 1 : 1 - Math.exp(-dt * 7); this.snap = false;
-    this.vh += (Math.min(map.h, VIEW * far) - this.vh) * f; const Z = this.zoom = H / this.vh, VH = this.vh, VW = W / Z;
+    const far = input?.scope && me && !me.dead && !view.demo ? WEAPONS[me.gun].zoom : 1, snap = this.snap, f = snap ? 1 : 1 - Math.exp(-dt * 13); this.snap = false;
+    const tall = Math.min(map.h, VIEW * far); if (snap) this.view = [tall, 0]; this.vh = ease(this.view, tall, .4, dt); const Z = this.zoom = H / this.vh, VH = this.vh, VW = W / Z;
     let tx = map.w / 2, ty = map.h / 2;
     if (view.demo) { tx = map.w / 2 + Math.sin(this.t * .09) * (map.w / 2 - VW / 2); ty = map.h * .5 + VH / 2 - 260 + Math.sin(this.t * .13) * 160; }
-    else if (me) { tx = me.x + (me.dead ? 0 : Math.cos(me.aim) * 95 * far * far); ty = me.y - 20 + (me.dead ? 0 : Math.sin(me.aim) * 60 * far * far); }
-    const M = this.mid; M.x += (tx - M.x) * f; M.y += (ty - M.y) * f; this.shake *= Math.exp(-dt * 8);
-    M.x = VW > map.w ? map.w / 2 : Math.max(VW / 2, Math.min(map.w - VW / 2, M.x)); M.y = Math.max(VH / 2 - 90, Math.min(map.h - VH / 2, M.y)); this.cam.x = M.x - VW / 2; this.cam.y = M.y - VH / 2;
-    const cx = this.cam.x + (Math.random() - .5) * this.shake, cy = this.cam.y + (Math.random() - .5) * this.shake, D = this.dpr;
+    else if (me) { tx = me.x; ty = me.y - 20; }
+    // the camera stays with the player; looking ahead is added on top and glides over when the player turns round
+    const M = this.eye ||= { x: tx, y: ty }, gap = Math.hypot(tx - M.x, ty - M.y), look = me && !me.dead && !view.demo ? far * far : 0, lx = look && Math.cos(me.aim) * 70 * look, ly = look && Math.sin(me.aim) * 45 * look;
+    if (snap) { this.leadX = [lx, 0]; this.leadY = [ly, 0]; } else if (gap > 260 && !view.demo) { this.leadX = [this.leadX[0] + M.x - tx, 0]; this.leadY = [this.leadY[0] + M.y - ty, 0]; } // back after a knock-out: glide there
+    if (snap || gap > 260) { M.x = tx; M.y = ty; } else { M.x += (tx - M.x) * f; M.y += (ty - M.y) * f; }
+    const mid = this.mid; mid.x = M.x + ease(this.leadX, lx, .55, dt); mid.y = M.y + ease(this.leadY, ly, .55, dt); this.shake *= Math.exp(-dt * 8);
+    mid.x = VW > map.w ? map.w / 2 : Math.max(VW / 2, Math.min(map.w - VW / 2, mid.x)); mid.y = Math.max(VH / 2 - 90, Math.min(map.h - VH / 2, mid.y)); this.cam.x = mid.x - VW / 2; this.cam.y = mid.y - VH / 2;
+    const cx = this.cam.x + (Math.sin(this.t * 61) + Math.sin(this.t * 43)) * .25 * this.shake, cy = this.cam.y + (Math.sin(this.t * 53 + 1) + Math.sin(this.t * 37)) * .25 * this.shake, D = this.dpr;
     // sky
     const S = SKY[map.id] || SKY.gram, drop = map.h - VH - cy; c.setTransform(D, 0, 0, D, 0, 0); c.imageSmoothingQuality = 'medium';
     if (pic) { this.skyKey = ''; c.fillStyle = '#e9cfa2'; c.fillRect(0, 0, W, H); c.setTransform(D * Z, 0, 0, D * Z, 0, 0); c.lineJoin = c.lineCap = 'round'; real.drawSky(c, A, VW, VH); real.drawFar(c, A, cx, drop, VW, VH); this.kites(S, cx, drop, true); c.save(); c.translate(-cx, -cy); real.waterBack(c, A, map); c.restore(); real.drawLevel(c, A, map, cx, cy, VW, VH); }
@@ -90,11 +105,11 @@ export class Renderer {
 
     for (const it of view.items) if (it.k && see(it.x, it.y)) { const y = it.y + Math.sin(this.t * 2.6 + it.n) * 4 - 4; disc(c, it.x, y, 25); c.fillStyle = 'rgba(255,243,196,.4)'; c.fill(); c.setLineDash([9, 7]); c.lineDashOffset = -this.t * 16; c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.setLineDash([]); c.save(); c.translate(it.x, y); real.item(c, it.k, this.t); c.restore(); }
     let mine = false;
-    for (const p of view.players) {
-      if (p.dead) continue; const wk = (this.walk.get(p.id) || 0) + Math.abs(p.vx) * dt / 15; this.walk.set(p.id, wk); const kick = Math.max(0, (this.kick.get(p.id) || 0) - dt * 9), ou = Math.max(0, (this.ouch.get(p.id) || 0) - dt); const fl = Math.max(0, (this.flash.get(p.id) || 0) - dt * 14); this.kick.set(p.id, kick); this.ouch.set(p.id, ou); this.flash.set(p.id, fl);
+    for (const q of view.players) {
+      if (q.dead) { this.look.delete(q.id); continue; } const p = this.pose(q, dt), wk = (this.walk.get(p.id) || 0) + Math.abs(p.vx) * dt / 15; this.walk.set(p.id, wk); const kick = Math.max(0, (this.kick.get(p.id) || 0) - dt * 9), ou = Math.max(0, (this.ouch.get(p.id) || 0) - dt); const fl = Math.max(0, (this.flash.get(p.id) || 0) - dt * 14); this.kick.set(p.id, kick); this.ouch.set(p.id, ou); this.flash.set(p.id, fl);
       if (p.id === view.me) mine = p.jet; if (p.jet && Math.random() < .6) this.bit({ x: p.x - Math.cos(p.aim) * 12, y: p.y + 20, vx: Math.random() * 40 - 20, vy: 90 + Math.random() * 60, life: .5, r: 9, col: '#cfcac4', puff: 1 }); if (!see(p.x, p.y)) continue;
       if (p.shield) { disc(c, p.x, p.y - 10, 46); c.fillStyle = `rgba(255,243,166,${.16 + .1 * Math.sin(this.t * 14)})`; c.fill(); c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.8)'; c.stroke(); }
-      c.save(); c.translate(p.x, p.y); real.drawPerson(c, p.char, { aim: p.aim, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, hurt: ou > 0, walk: wk, kick, flash: fl, load: p.rl > 0, head: this.headOf(p.id) }); c.restore(); this.tag(p, p.id === view.me);
+      c.save(); c.translate(p.x, p.y); real.drawPerson(c, p.char, { aim: p.aim, turn: p.turn, dir: p.dir, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, hurt: ou > 0, walk: wk, kick, flash: fl, load: p.rl > 0, head: this.headOf(p.id) }); c.restore(); this.tag(p, p.id === view.me);
     }
     if (!view.demo) jetSound(mine);
     for (const q of view.projs) if (see(q.x, q.y)) { if (q.k === 'rocket') this.bit({ x: q.x - q.vx * .02, y: q.y - q.vy * .02, vx: Math.random() * 20 - 10, vy: Math.random() * 20 - 14, life: .7, r: 11, col: '#bdb6ae', puff: 1 }); c.save(); c.translate(q.x, q.y); real.proj(c, q.k, q.vx, q.vy, this.t, q.id); c.restore(); }

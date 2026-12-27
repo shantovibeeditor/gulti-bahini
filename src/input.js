@@ -33,9 +33,9 @@ export class Input {
     const k = (...n) => n.some(c => keys.has(c));
     if (k('KeyA', 'ArrowLeft')) mx--; if (k('KeyD', 'ArrowRight')) mx++; if (k('KeyW', 'ArrowUp')) my--; if (k('KeyS', 'ArrowDown')) my++;
     const v = s => { const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), m = Math.min(1, d / R); return d < 7 ? [0, 0, 0] : [dx / d * m, dy / d * m, m]; };
-    if (this.left) { const [a, b, m] = v(this.left); if (m) { mx = Math.max(-1, Math.min(1, a * 1.35)); my = b; } }
-    if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { this.aim = Math.atan2(b, a); fire = m > .45; } }
-    else if (this.touch) { if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
+    if (this.left) { const [a, b, m] = v(this.left); if (m) { mx = Math.max(-1, Math.min(1, a * 1.25)); my = b; } }
+    if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { const d = Math.atan2(b, a) - this.aim; this.aim += Math.atan2(Math.sin(d), Math.cos(d)) * .5; this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = m > .45; this.hold = 18; } } // thumbs tremble, so the aim follows softly
+    else if (this.touch) { if (this.hold > 0) this.hold--; else if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
     else if (this.mouse && me) { this.aim = Math.atan2(this.mouse.y - me.y, this.mouse.x - me.x); fire = this.mouse.fire; }
     return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch, scope: this.scope, act: (this.swaps & 15) | (this.loads & 15) << 4 };
   }

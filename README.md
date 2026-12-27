@@ -6,12 +6,22 @@ face on your character.
 - `npm run dev` runs it at http://localhost:5190 (and on this Mac's Wi-Fi address for phones at home)
 - `npm test` checks the rules, bots and map; `npm run test:net` plays real rooms in Chrome over the internet
 - `test/safari.swift` opens the game in Safari's engine on the Mac (iPhone faults that Chrome does not show); `node tools/bake/icon.mjs` remakes the icons
+- `node test/smooth.mjs` measures how smooth running and turning look (camera jolt should stay under about 150 px/s)
 - `npm run build` makes the web version in `dist/`; `.github/workflows/publish.yml` also builds the Android app
 - `scripts/make-key.sh` makes the Android signing key in `~/.gulti-bahini` (keep it, updates need the same key)
 
 `src/sim.js` holds the rules, `src/maps.js` the levels, `src/session.js` host/client play, `src/net.js` the room links
 (direct WebRTC first, then an encrypted public MQTT relay). People, guns and the two diorama maps are pictures in `src/real`, made on the Mac by
 `tools/bake` and drawn by `src/real.js`; the older drawn style in `src/art.js` and `src/scenery.js` is used for the pond map and while pictures load.
+
+## Online, install page and invites
+
+- "অনলাইনে খেলুন" (`src/online.js`): every host of an open room calls its code on one public MQTT topic every 3 seconds (`src/open.js`); a player joins the
+  fullest one, or opens a room when there is none. Bots fill up to 4 and make room when people come. Matches start and follow each other by themselves.
+- Strangers see a name and a character. Faces are only sent in open rooms when the player says yes, rude names and phone numbers are replaced, and there is no chat.
+- `?lane=<word>` moves matching to a private topic; tests always use it. Raise the number in `BOARD` when versions can no longer play together.
+- The web link opens the install page (`src/welcome.js`) unless the game runs from its icon or the visitor chose to play in the browser (`?debug` skips it, `?land` forces it).
+- `node test/shots.mjs <dir> store` takes the pictures for that page (`public/shot-*.webp`, `public/og.jpg`). Never use a real person's face in them.
 
 ## Own face
 
