@@ -30,9 +30,9 @@ function simView(sim, me, k) {
 }
 
 export class Host {
-  /** `open` rooms are for strangers: no settings, bots fill the empty places, and matches start by themselves. */
+  /** `open` rooms are for strangers: no settings, bots fill the empty places, and anyone in the room can start. */
   constructor(me, solo, ui, open = false) {
-    this.ui = ui; this.solo = solo; this.open = open; this.shy = me.shy; this.own = me.face; this.nb = 0; this.bots = []; this.until = 0; this.meId = 'h'; this.links = new Map(); this.phase = 'lobby'; this.n = 0;
+    this.ui = ui; this.solo = solo; this.open = open; this.shy = me.shy; this.own = me.face; this.nb = 0; this.bots = []; this.meId = 'h'; this.links = new Map(); this.phase = 'lobby'; this.n = 0;
     this.people = [{ id: 'h', name: open ? openName(me.name, me.char) : cleanName(me.name), char: me.char }]; this.faces = new Map(me.face && !(open && me.shy) ? [['h', me.face]] : []); this.set = { map: open ? OPEN_MAPS[Math.random() * OPEN_MAPS.length | 0] : 'nodi', min: 3, bots: solo ? 3 : open ? 0 : 2, level: open ? 1 : 0 };
     this.beat = setInterval(() => { const now = performance.now(); for (const [id, l] of this.links) { if (now - l.last > (open ? 12000 : 25000)) { l.close(); this.gone(id); } else if (this.phase !== 'play') l.send({ t: 'p' }); } }, 2000);
     this.vis = () => { if (document.hidden) this.all({ t: 'pause' }); else this.stamp = 0; }; document.addEventListener('visibilitychange', this.vis);
@@ -42,9 +42,10 @@ export class Host {
     link.onData = d => {
       if (d.t === 'join' && !id) {
         if (this.people.length >= MAX_PLAYERS) { link.send({ t: 'full' }); return; }
-        id = 'p' + (++this.n); link.id = id; this.links.set(id, link); const p = { id, name: (this.open ? openName(d.name, d.char) : cleanName(d.name)) || 'অতিথি', char: cleanChar(d.char), net: link.kind, old: d.v !== VER }; this.people.push(p); link.send({ t: 'you', id, v: VER, open: this.open ? 1 : undefined }); if (this.open && this.phase === 'lobby') this.until = Math.min(this.until, performance.now() + 6000); for (const [k, f] of this.faces) link.send({ t: 'face', id: k, f });
+        id = 'p' + (++this.n); link.id = id; this.links.set(id, link); const p = { id, name: (this.open ? openName(d.name, d.char) : cleanName(d.name)) || 'অতিথি', char: cleanChar(d.char), net: link.kind, old: d.v !== VER }; this.people.push(p); link.send({ t: 'you', id, v: VER, open: this.open ? 1 : undefined }); for (const [k, f] of this.faces) link.send({ t: 'face', id: k, f });
         if (this.phase === 'play') { this.addToSim(p); this.trimBots(); this.fill(); this.ui.arrived?.(p.name); } this.sync(); if (this.phase === 'play') link.send(this.startMsg());
       } else if (d.t === 'i' && id) this.sim?.pushInputs(id, d.a);
+      else if (d.t === 'go' && id && this.open) this.go();
       else if (d.t === 'face' && id && goodFace(d.f) && !this.faces.has(id) && (!this.open || d.o)) { // open rooms only take a face whose owner said yes to strangers
         this.faces.set(id, d.f); this.all({ t: 'face', id, f: d.f }); if (this.phase !== 'play') this.ui.lobby(this.lobby(), this); }
     };
@@ -54,9 +55,9 @@ export class Host {
   gone(id) { if (!this.links.delete(id)) return; this.people = this.people.filter(p => p.id !== id); this.faces.delete(id); this.sim?.removePlayer(id); if (this.phase === 'play') this.fill(); this.sync(); }
   all(m) { for (const l of this.links.values()) l.send(m); }
   roster() { return [...this.people, ...(this.bots || [])].map(p => [p.id, p.name, p.char]); }
-  lobby() { return { t: 'lobby', phase: this.phase, people: this.people.map(p => [p.id, p.name, p.char, p.old ? 1 : 0]), roster: this.roster(), set: this.set, ...(this.open && { open: 1, left: this.wait() }) }; }
-  /** Milliseconds until an open room starts its next match. */
-  wait() { return Math.max(0, Math.round(this.until - performance.now())); }
+  lobby() { return { t: 'lobby', phase: this.phase, people: this.people.map(p => [p.id, p.name, p.char, p.old ? 1 : 0]), roster: this.roster(), set: this.set, ...(this.open && { open: 1 }) }; }
+  /** Start button of an open room. */
+  go() { if (this.phase !== 'play') this.start(); }
   sync() { this.all(this.lobby()); this.ui.lobby(this.lobby(), this); }
   change(o) { Object.assign(this.set, o); this.sync(); }
   startMsg() { return { t: 'start', map: this.set.map, count: this.count > 0 ? this.count : 0, roster: this.roster() }; }
@@ -83,7 +84,7 @@ export class Host {
     }
     const v = simView(this.sim, 'h', this.acc / DT); onEvents(fresh, v); if (this.sim.over && this.phase === 'play') this.finish(); return v;
   }
-  finish() { this.phase = 'over'; this.until = performance.now() + 12000; const list = [...this.sim.players.values()].sort((a, b) => b.score - a.score || a.falls - b.falls).map(p => [p.id, p.name, p.char, p.score, p.falls]); this.all({ t: 'over', list, ...(this.open && { left: this.wait() }) }); this.ui.over(list, 'h', this); }
+  finish() { this.phase = 'over'; const list = [...this.sim.players.values()].sort((a, b) => b.score - a.score || a.falls - b.falls).map(p => [p.id, p.name, p.char, p.score, p.falls]); this.all({ t: 'over', list }); this.ui.over(list, 'h', this); }
   toLobby() { this.phase = 'lobby'; this.sim = null; this.bots = []; this.sync(); }
   faceOf(id) { return faceOf(this, id); }
   close() { this.all({ t: 'bye' }); clearInterval(this.beat); document.removeEventListener('visibilitychange', this.vis); const L = [...this.links.values()], room = this.room; this.links.clear(); setTimeout(() => { for (const l of L) l.close(); room?.close(); }, 250); }
@@ -95,20 +96,21 @@ export class Client {
     this.beat = setInterval(() => { if (performance.now() - link.last > (this.open ? 9000 : this.paused ? 90000 : 25000)) this.lost(); else link.send({ t: 'p' }); }, 2000);
   }
   fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; }
+  go() { this.link.send({ t: 'go' }); }
   lost() { if (this.dead) return; this.close(); this.ui.lost(); }
   data(d) {
     if (d.t === 'you') { if (d.v !== VER) { this.close(); this.ui.old?.(!(d.v > VER)); return; } this.meId = d.id; this.open = !!d.open; if (this.own && !(this.open && this.shy)) this.link.send({ t: 'face', f: this.own, o: this.open ? 1 : undefined }); }
     else if (d.t === 'face') { if (typeof d.id === 'string' && goodFace(d.f) && (this.faces.has(d.id) || this.faces.size < 24)) { this.faces.set(d.id, d.f); if (this.last && this.phase !== 'play') this.ui.lobby(this.last, this); } } else if (d.t === 'full') { this.close(); this.ui.full(); } else if (d.t === 'bye') { this.close(); this.ui.ended(); } else if (d.t === 'pause') this.paused = true;
-    else if (d.t === 'lobby') { this.until = performance.now() + (+d.left || 0); if (d.phase === 'play' && this.phase === 'play' && this.open) for (const p of d.people || []) if (!this.roster.has(p[0])) this.ui.arrived?.(openName(p[1], p[2])); this.names(d.roster); if (d.phase !== 'play') { this.last = d; this.phase = d.phase; this.snaps = []; this.ui.lobby(d, this); } }
+    else if (d.t === 'lobby') { if (d.phase === 'play' && this.phase === 'play' && this.open) for (const p of d.people || []) if (!this.roster.has(p[0])) this.ui.arrived?.(openName(p[1], p[2])); this.names(d.roster); if (d.phase !== 'play') { this.last = d; this.phase = d.phase; this.snaps = []; this.ui.lobby(d, this); } }
     else if (d.t === 'start') { const s = this.seq; this.fresh(); this.seq = s; this.map = MAPS[d.map] || MAPS.nodi; this.names(d.roster); this.count = d.count; this.phase = 'play'; this.ui.play(); }
-    else if (d.t === 'over') { this.phase = 'over'; this.until = performance.now() + (+d.left || 0); if (this.open) for (const r of d.list) if (!String(r[0]).startsWith('b')) r[1] = openName(r[1], r[2]); this.ui.over(d.list, this.meId, this); } else if (d.t === 's' && this.phase === 'play') this.snap(d);
+    else if (d.t === 'over') { this.phase = 'over'; if (this.open) for (const r of d.list) if (!String(r[0]).startsWith('b')) r[1] = openName(r[1], r[2]); this.ui.over(d.list, this.meId, this); } else if (d.t === 's' && this.phase === 'play') this.snap(d);
   }
   names(r) { if (r) this.ids = r.map(p => p[0]); for (const [id, name, char] of r || []) this.roster.set(id, { name: this.open && !String(id).startsWith('b') ? openName(name, char) : cleanName(name), char: cleanChar(char) }); }
   snap(s) {
     this.paused = false; this.count = 0; const now = performance.now() * .06, late = now - s.k; if (this.off === null || late < this.off) this.off = late; else this.off += (late - this.off) * .01; this.jit = Math.max(this.jit * .985, late - this.off);
     if (s.e?.length) this.queue.push({ k: s.k, e: s.e });
     const last = this.snaps[this.snaps.length - 1]; if (last && s.k <= last.k) return;
-    const P = new Map(); for (const a of s.p) { const f = a[13]; P.set(a[0], { id: a[0], x: a[1] / 10, y: a[2] / 10, vx: a[3], vy: a[4], aim: a[5] / 100, hp: a[6], fuel: a[7] / 1000, gun: a[8], mag: a[9], ammo: a[17], rl: a[18] / 20, alt: a[19] ? { gun: a[19] } : null, bombs: a[10], score: a[11], falls: a[12], ground: !!(f & 1), jet: !!(f & 2), burnt: !!(f & 4), held: !!(f & 8), shield: !!(f & 16), dead: a[14] / 10, ack: a[15], boost: a[16] }); }
+    const P = new Map(); for (const a of s.p) { const f = a[11]; P.set(a[0], { id: a[0], x: a[1] / 10, y: a[2] / 10, vx: a[3], vy: a[4], aim: a[5] / 100, hp: a[6], gun: a[7], alt: a[15] || null, bombs: a[8], score: a[9], falls: a[10], ground: !!(f & 1), jet: !!(f & 2), held: !!(f & 8), shield: !!(f & 16), dead: a[12] / 10, ack: a[13], boost: a[14] }); }
     this.snaps.push({ k: s.k, l: s.l, p: P, q: new Map(s.q.map(q => [q[0], q])), i: s.i }); if (this.snaps.length > 24) this.snaps.shift();
     const m = P.get(this.meId); if (!m) return; const old = this.self; this.pend = this.pend.filter(i => i.seq > m.ack); const me = { ...m }; if (!me.dead) for (const i of this.pend) stepBody(me, i, this.map);
     if (old && !old.dead && !me.dead) { this.ex += old.x - me.x; this.ey += old.y - me.y; if (Math.hypot(this.ex, this.ey) > 130) this.ex = this.ey = 0; } else this.ex = this.ey = 0; if (old && this.was) { this.was.x += me.x - old.x; this.was.y += me.y - old.y; } this.self = me;
@@ -124,7 +126,7 @@ export class Client {
     const S = this.snaps, lag = (this.link.raw ? 9 : 4) + Math.min(this.jit, 24), want = performance.now() * .06 - this.off - lag; if (this.rt === null || Math.abs(want - this.rt) > 40) this.rt = want; else this.rt += dt * HZ + (want - this.rt - dt * HZ) * .08;
     let b = S.find(s => s.k >= this.rt) || S[S.length - 1], a = S[Math.max(0, S.indexOf(b) - 1)]; const span = b.k - a.k, k = span ? Math.max(0, Math.min(1.6, (this.rt - a.k) / span)) : 1, mix = (x, y) => x + (y - x) * k;
     base.left = b.l; base.items = b.i.map((g, n) => ({ n, k: g || null, x: this.map.items[n][0], y: this.map.items[n][1] }));
-    for (const [id, p] of b.p) { const w = this.roster.get(id) || { name: '', char: 0 }; if (id === this.meId && this.self) { const s = this.self, o = this.was || s, t = this.acc / DT; base.players.push({ ...p, ...w, x: o.x + (s.x - o.x) * t + this.ex, y: o.y + (s.y - o.y) * t + this.ey, vx: s.vx, vy: s.vy, aim: s.aim, fuel: s.fuel, ground: s.ground, jet: s.jet && !s.dead, burnt: s.burnt, dead: s.dead, hp: s.hp, gun: s.gun, mag: s.mag, ammo: s.ammo, rl: s.rl, alt: s.alt, bombs: s.bombs }); continue; } const o = a.p.get(id), jump = !o || Math.hypot(o.x - p.x, o.y - p.y) > 160 || o.dead; const turn = o ? Math.atan2(Math.sin(p.aim - o.aim), Math.cos(p.aim - o.aim)) : 0; base.players.push({ ...p, ...w, x: jump ? p.x : mix(o.x, p.x), y: jump ? p.y : mix(o.y, p.y), aim: o ? o.aim + turn * Math.min(1, k) : p.aim }); }
+    for (const [id, p] of b.p) { const w = this.roster.get(id) || { name: '', char: 0 }; if (id === this.meId && this.self) { const s = this.self, o = this.was || s, t = this.acc / DT; base.players.push({ ...p, ...w, x: o.x + (s.x - o.x) * t + this.ex, y: o.y + (s.y - o.y) * t + this.ey, vx: s.vx, vy: s.vy, aim: s.aim, ground: s.ground, jet: s.jet && !s.dead, dead: s.dead, hp: s.hp, gun: s.gun, alt: s.alt, bombs: s.bombs }); continue; } const o = a.p.get(id), jump = !o || Math.hypot(o.x - p.x, o.y - p.y) > 160 || o.dead; const turn = o ? Math.atan2(Math.sin(p.aim - o.aim), Math.cos(p.aim - o.aim)) : 0; base.players.push({ ...p, ...w, x: jump ? p.x : mix(o.x, p.x), y: jump ? p.y : mix(o.y, p.y), aim: o ? o.aim + turn * Math.min(1, k) : p.aim }); }
     const left = (b.k - this.rt) / HZ; for (const [id, q] of b.q) { const o = a.q.get(id); if (o && k <= 1) base.projs.push({ id, k: q[1], x: mix(o[2], q[2]), y: mix(o[3], q[3]), vx: q[4], vy: q[5] }); else if (left < .06) base.projs.push({ id, k: q[1], x: q[2] - q[4] * left, y: q[3] - q[5] * left, vx: q[4], vy: q[5] }); }
     const due = []; this.queue = this.queue.filter(e => e.k <= this.rt ? (due.push(...e.e), false) : true); if (due.length) onEvents(due, base);
     if (this.paused) base.note = 'হোস্ট একটু বাইরে গেছেন, অপেক্ষা করুন'; else if (performance.now() - this.link.last > 1500) base.note = 'নেট স্লো, আবার চেষ্টা হচ্ছে'; return base;

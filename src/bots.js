@@ -69,7 +69,7 @@ export function think(p, sim) {
     let gx = foe?.x ?? sim.map.w / 2, gy = foe?.y ?? 300;
     let item = null, id = p.hp < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
     for (const it of sim.items) {
-      if (!it.k || (p.gun === it.k && p.ammo > WEAPONS[it.k].ammo) || (it.k === 'cha' && p.hp > 70) || (p.hp < 45 && it.k !== 'cha')) continue;
+      if (!it.k || p.gun === it.k || p.alt === it.k || (it.k === 'cha' && p.hp > 70) || (p.hp < 45 && it.k !== 'cha')) continue;
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
@@ -91,7 +91,7 @@ export function think(p, sim) {
     const dx = wp[0] - p.x, dy = wp[1] - p.y;
     if (Math.abs(dx) > 7) out.mx = clamp(dx / 26, -1, 1);
     const rise = dy < -14 || (dy < 12 && p.vy > 60 && !p.ground);
-    if (rise && !(p.ground && p.fuel < .35)) out.my = -1;
+    if (rise) out.my = -1;
     else if (dy > 30 && Math.abs(dx) < 30) out.my = 1;
   }
 

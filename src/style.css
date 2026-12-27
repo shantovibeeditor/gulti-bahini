@@ -94,7 +94,6 @@ h2 { margin: 0 0 8px; font-size: 27px; font-weight: 800; line-height: 1.1; } .ms
 
 /* looking for strangers */
 .seek { display: flex; gap: 10px; justify-content: center; margin: 6px 0 12px; } .seek > * { width: 66px !important; height: 66px !important; border: 3px solid var(--ink); border-radius: 14px; background: #ffe9b8; } .seek span { display: grid; place-items: center; font-size: 30px; font-weight: 800; color: #a5876a; background: var(--shade); animation: seek 1.2s ease-in-out infinite alternate; } @keyframes seek { from { opacity: .35; } to { opacity: 1; } }
-.timer { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 16px; line-height: 1.25; } .timer b { flex: none; min-width: 58px; padding: 6px 8px 0; text-align: center; background: var(--ink); color: var(--sun); border-radius: 12px; font-size: 34px; line-height: 1.15; } .next { margin: 6px 0 0; } .next b { font-size: 22px; }
 .port .row.go { flex-direction: row; } .port .row.go .btn { font-size: 18px; padding-left: 6px; padding-right: 6px; }
 @media (prefers-reduced-motion: reduce) { .seek span { animation: none; } }
 /* wide screens: the small buttons sit under the title, not on the board */
@@ -102,8 +101,10 @@ h2 { margin: 0 0 8px; font-size: 27px; font-weight: 800; line-height: 1.1; } .ms
 .land.short .sheet .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .land.short .sheet .stack > * { margin: 0; } .land.short .sheet .stack > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 .people li small { display: block; font-size: 11px; line-height: 1; color: #b3132f; }
 .or { margin: 14px 0 6px; font-size: 16px; } .short .or { margin: 9px 0 4px; }
-.board .pace { display: block; width: 100%; height: 42px; margin: 0 0 10px; padding: 4px 12px 1px; border-radius: 10px; border: 3px solid var(--ink); background: #ffd23f; font: 700 16px "Baloo Da 2", sans-serif; color: var(--ink); cursor: pointer; }
-.ver { position: absolute; left: max(14px, var(--sl)); top: max(8px, var(--st)); font-size: 12px; font-weight: 600; color: #fff3d6; opacity: .8; }
 .bar button { white-space: nowrap; }
 @media (max-width: 960px) { .bar { gap: 5px; } .bar button { padding: 5px 7px 2px; font-size: 13px; } }
-@media (orientation: landscape) and (max-width: 760px) { .bar .pace { display: none; } } /* no room next to the board; the same button is in the match behind the X */
+.top { position: absolute; left: max(14px, var(--sl)); top: max(8px, var(--st)); display: grid; justify-items: start; gap: 3px; max-width: 124px; } .land .top { max-width: 260px; } .top small { font-size: 12px; font-weight: 600; color: #fff3d6; opacity: .8; }
+.top .live { padding: 4px 9px 2px; border-radius: 9px; border: 2px solid var(--ink); background: #0f8379; color: #fff; font: 700 13px/1.2 "Baloo Da 2", sans-serif; white-space: nowrap; cursor: pointer; }
+.port .top .live { font-size: 12px; padding: 4px 7px 2px; }
+.top .live::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #7dff8a; }
+.trio { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; } .trio .btn { width: 100%; margin: 0; } .trio .btn:last-child { grid-column: 1 / -1; } .land .trio { grid-template-columns: 2fr 3fr 4fr; } .land .trio .btn { padding-left: 6px; padding-right: 6px; font-size: 17px; white-space: nowrap; } .land .trio .btn:last-child { grid-column: auto; }

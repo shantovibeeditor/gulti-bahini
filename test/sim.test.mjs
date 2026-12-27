@@ -1,5 +1,5 @@
 // Headless rule checks: plays full bot matches on both maps and looks for broken states.
-import { Sim, blocked, stepBody, idle, HH, HW } from '../src/sim.js';
+import { Sim, blocked, stepBody, idle, HH, HW, RUN, WEAPONS } from '../src/sim.js';
 import { MAPS } from '../src/maps.js';
 import { findPath } from '../src/bots.js';
 let bad = 0;
@@ -13,7 +13,7 @@ for (const [id, map] of Object.entries(MAPS)) {
   for (const [x, y] of [...map.spawns, ...map.items]) ok(findPath(map, sx, sy, x, y).length || (x === sx && y === sy), `${id} no path to ${x},${y}`);
   // An item must be close enough to a floor to be grabbed while standing.
   for (const [x, y] of map.items) {
-    const p = { x, y: y - 10, vx: 0, vy: 0, fuel: 1 };
+    const p = { x, y: y - 10, vx: 0, vy: 0 };
     for (let i = 0; i < 90; i++) stepBody(p, idle(), map);
     ok(Math.abs(p.y - y) <= 42, `${id} item ${x},${y} floats ${Math.round(p.y - y)}px off the floor`);
   }
@@ -27,7 +27,7 @@ for (const map of Object.keys(MAPS).filter(m => !only || m === only)) for (const
     for (const e of s.events) if (e[0] === 'ko') use[e[3]] = (use[e[3]] || 0) + 1;
     s.events.length = 0;
     for (const p of s.players.values()) {
-      if (![p.x, p.y, p.vx, p.vy, p.hp, p.fuel].every(Number.isFinite)) nan++;
+      if (![p.x, p.y, p.vx, p.vy, p.hp].every(Number.isFinite)) nan++;
       if (blocked(s.map, p.x, p.y, HW - 1, HH - 1)) inWall++;
       if (s.tick % 300 === 0) { const h = hist[p.id]; if (h && Math.hypot(h[0] - p.x, h[1] - p.y) < 10 && !p.dead) stuck++; hist[p.id] = [p.x, p.y]; }
     }
@@ -48,16 +48,15 @@ for (const map of Object.keys(MAPS).filter(m => !only || m === only)) for (const
   }
   ok(Math.hypot(c.x - p.x, c.y - p.y) < .001 && p.ack === seq, 'prediction drifts from host');
 }
-// Guns: magazine, reload, running dry, swapping, headshots.
+// Flying never ends and stays slow. Guns: never run dry, picking up, swapping, headshots.
 {
   const s = new Sim({ map: 'nodi' }), p = s.addPlayer({ id: 'a', name: 'a', char: 0 }), o = s.addPlayer({ id: 'b', name: 'b', char: 1 });
   s.items.length = 0; Object.assign(p, { x: 500, y: 1174, shield: 0, cd: 0 }); Object.assign(o, { x: 620, y: 1174, shield: 0 });
   const run = (sec, i) => { p.in = { ...idle(), ...i }; for (let k = 0; k < sec * 60; k++) { s.step(); Object.assign(o, { x: 620, y: 1174, vx: 0, vy: 0, hp: 100, dead: 0 }); } return s.events.splice(0); };
-  let e = run(4, { fire: true }); const shots = e.filter(x => x[0] === 'shot').length; ok(e.some(x => x[0] === 'load') && shots >= 13 && shots <= 18, `pistol fires in magazines (${shots} shots)`); ok(p.gun === 'pistol' && p.ammo === -1, 'pistol never runs dry');
-  s.items.push({ n: 0, x: p.x, y: p.y, k: 'smg', wait: 0 }); run(.1, {}); ok(p.gun === 'smg' && p.mag === 32 && p.alt?.gun === 'pistol', 'picking up a gun keeps the pistol'); s.items.length = 0;
-  run(.1, { act: 1 }); ok(p.gun === 'pistol' && p.alt.gun === 'smg', 'swap to pistol'); run(.1, { act: 2 }); ok(p.gun === 'smg', 'swap back');
-  run(1, { fire: true, act: 2 }); const m = p.mag; run(1.8, { act: 2 | 1 << 4 }); ok(m < 32 && p.mag === 32 && p.ammo === 64 - (32 - m), `reload fills the magazine from the spare rounds (${m} -> ${p.mag}, ${p.ammo} spare)`);
-  run(16, { fire: true, act: 2 | 1 << 4 }); ok(p.gun === 'pistol' && !p.alt, 'an empty gun is dropped for the pistol');
-  Object.assign(p, { cd: 0, mag: 12, rl: 0 }); e = run(.2, { fire: true, act: 2 | 1 << 4 }); ok(e.some(x => x[0] === 'hit' && !x[6]), 'level shot hits the body'); Object.assign(p, { cd: 0, mag: 12, rl: 0, y: 1174 }); s.projs.length = 0; e = run(.2, { fire: true, act: 18, aim: Math.atan2(-24, 120) }); ok(e.some(x => x[0] === 'hit' && x[6]), 'a high shot is a headshot');
+  p.y = 1174; run(30, { my: -1 }); ok(p.jet && p.y < 200, `thirty seconds of flying without a pause (height ${Math.round(1174 - p.y)})`); Object.assign(p, { x: 500, y: 700, vy: 0 }); let top = 0, fall = 0; p.in = { ...idle(), mx: 1 }; for (let k = 0; k < 150; k++) { s.step(); top = Math.max(top, Math.abs(p.vx)); fall = Math.max(fall, p.vy); } ok(top <= RUN && fall <= 320, `slow: ${Math.round(top)} sideways, ${Math.round(fall)} down`);
+  Object.assign(p, { x: 500, y: 1174, vx: 0, vy: 0, hp: 100, dead: 0, cd: 0 }); s.events.length = 0; let e; for (const [g, w] of Object.entries(WEAPONS)) { p.gun = g; p.cd = 0; Object.assign(p, { x: 500, y: 1174, vx: 0, vy: 0 }); s.projs.length = 0; e = run(20, { fire: true, aim: Math.PI }); const n = e.filter(x => x[0] === 'shot' && x[1] === 'a').length; ok(Math.abs(n - 20 / w.rate) < 20 / w.rate * .3 && !e.some(x => x[0] === 'load'), `${g} fires for 20 s without a pause (${n} shots)`); Object.assign(p, { hp: 100, dead: 0 }); }
+  Object.assign(p, { gun: 'pistol', alt: null, x: 500, y: 1174, vx: 0, vy: 0, cd: 0 }); s.items.length = 0; s.items.push({ n: 0, x: p.x, y: p.y, k: 'smg', wait: 0 }); run(.1, {}); ok(p.gun === 'smg' && p.alt === 'pistol', 'picking up a gun keeps the one in your hands'); s.items[0].k = 'pistol'; run(.1, {}); ok(s.items[0].k === 'pistol', 'a gun you already have stays on the ground'); s.items.length = 0;
+  run(.1, { act: 1 }); ok(p.gun === 'pistol' && p.alt === 'smg', 'swap to pistol'); run(.1, { act: 2 }); ok(p.gun === 'smg', 'swap back'); run(.1, { act: 3 });
+  Object.assign(p, { cd: 0, x: 500, y: 1174 }); e = run(.2, { fire: true, act: 3 }); ok(e.some(x => x[0] === 'hit' && !x[6]), 'level shot hits the body'); Object.assign(p, { cd: 0, y: 1174 }); s.projs.length = 0; e = run(.2, { fire: true, act: 3, aim: Math.atan2(-24, 120) }); ok(e.some(x => x[0] === 'hit' && x[6]), 'a high shot is a headshot');
 }
 console.log(bad ? `${bad} problem(s)` : 'all rules ok'); process.exit(bad ? 1 : 0);

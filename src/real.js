@@ -89,7 +89,7 @@ export function drawPerson(c, i, s) {
   const inArm = fn => { c.save(); c.translate(sh[0], sh[1]); c.rotate(s.dead ? 1.1 : a); c.translate(-(s.kick || 0) * 4, 0); fn(); c.restore(); };
   inArm(() => arm(0)); c.drawImage(pics.body, pose * FR.w * FR.k, i * FR.h * FR.k, FR.w * FR.k, FR.h * FR.k, FR.x0, FR.y0, FR.w, FR.h);
   c.save(); c.translate(nx + .6, ny + (s.head?.toon ? 5.2 : s.head ? 6.6 : 9)); c.rotate(s.dead ? -.35 : tilt * .6 + (s.hurt ? -.18 : 0)); drawHead(c, i, s.head); if (s.hurt) { c.globalAlpha = .35; c.translate(0, -14); headPath(c); c.fillStyle = '#ff3b2a'; c.fill(); c.globalAlpha = 1; } c.restore();
-  inArm(() => { if (!s.dead) { if (s.load) c.rotate(.35); gunPic(c, s.gun); if (s.flash > 0) flash(c, s.gun, s.flash); } arm(1); }); c.restore();
+  inArm(() => { if (!s.dead) { gunPic(c, s.gun); if (s.flash > 0) flash(c, s.gun, s.flash); } arm(1); }); c.restore();
 }
 /** Fire at the muzzle for a frame or two after each shot. */
 function flash(c, g, q) { const [x, y] = TIP[g] || TIP.pistol, r = (g === 'shotgun' || g === 'rocket' ? 9 : g === 'pistol' ? 5 : 6.5) * (.6 + q * .5); c.save(); c.translate(x, y); c.globalCompositeOperation = 'lighter'; const w = c.createRadialGradient(r * .4, 0, 0, r * .4, 0, r * 1.5); w.addColorStop(0, 'rgba(255,206,120,.75)'); w.addColorStop(.35, 'rgba(255,150,50,.32)'); w.addColorStop(1, 'rgba(255,110,20,0)'); c.fillStyle = w; c.fillRect(-r * 1.2, -r * 1.6, r * 3.4, r * 3.2); c.fillStyle = 'rgba(255,246,214,.95)'; c.beginPath(); c.moveTo(0, -1.4); for (const [a, k] of [[-.75, .8], [-.35, .5], [0, 2.1], [.35, .5], [.75, .8]]) { c.lineTo(Math.cos(a) * r * k, Math.sin(a) * r * k); c.lineTo(Math.cos(a + .18) * r * .42, Math.sin(a + .18) * r * .42); } c.lineTo(0, 1.4); c.closePath(); c.fill(); c.restore(); }

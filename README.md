@@ -6,7 +6,8 @@ face on your character.
 - `npm run dev` runs it at http://localhost:5190 (and on this Mac's Wi-Fi address for phones at home)
 - `npm test` checks the rules, bots and map; `npm run test:net` plays real rooms in Chrome over the internet
 - `test/safari.swift` opens the game in Safari's engine on the Mac (iPhone faults that Chrome does not show); `node tools/bake/icon.mjs` remakes the icons
-- Speeds are at the top of `src/sim.js`, stick feel (slow, medium, fast) in `src/input.js`. After changing the rules raise `VER` in `src/config.js`: old and new versions then tell each other to update
+- Speeds are at the top of `src/sim.js`, stick feel in `src/input.js`: slow for everybody, no setting. Flying and bullets never run out, there is no reload. After changing the rules raise `VER` in `src/config.js`: old and new versions then tell each other to update
+- `src/here.js` counts the people who have the game open: each one sends a random number (new every time, no name) to a public topic of the relay every 15 seconds. Pages opened with `?debug` or `?lane=` are counted apart
 - `node test/smooth.mjs` measures how smooth running and turning look (camera jolt should stay under about 150 px/s)
 - `npm run build` makes the web version in `dist/`; `.github/workflows/publish.yml` also builds the Android app
 - `scripts/make-key.sh` makes the Android signing key in `~/.gulti-bahini` (keep it, updates need the same key)
@@ -18,7 +19,7 @@ face on your character.
 ## Online, install page and invites
 
 - "অনলাইনে খেলুন" (`src/online.js`): every host of an open room calls its code on one public MQTT topic every 3 seconds (`src/open.js`); a player joins the
-  fullest one, or opens a room when there is none. Bots fill up to 4 and make room when people come. Matches start and follow each other by themselves.
+  fullest one, or opens a room when there is none. Bots fill up to 4 and make room when people come. Nothing starts by itself: anyone in the room can press start.
 - Strangers see a name and a character. Faces are only sent in open rooms when the player says yes, rude names and phone numbers are replaced, and there is no chat.
 - `node test/install.test.mjs <built site address>` checks the Android install card; iPhones have no install event, only Safari's "Add to Home Screen"
 - `?lane=<word>` moves matching to a private topic; tests always use it. Raise the number in `BOARD` when versions can no longer play together.

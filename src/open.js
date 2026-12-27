@@ -9,12 +9,12 @@ const BOARD = 'gb1/open/' + VER, FRESH = 10000, enc = new TextEncoder(), dec = n
 /** Anyone can write on the board, so only messages that look exactly right count. */
 export function readCall(bytes) {
   if (bytes.length > 80) return null; let d; try { d = JSON.parse(dec.decode(bytes)); } catch { return null; }
-  if (!d || typeof d.c !== 'string' || !/^[1-9]\d{4}$/.test(d.c) || !Number.isInteger(d.n) || d.n < 0 || d.n > 8) return null; return { c: d.c, n: d.n, direct: d.p !== 0 };
+  if (!d || typeof d.c !== 'string' || !/^[1-9]\d{4}$/.test(d.c) || !Number.isInteger(d.n) || d.n < 0 || d.n > 8) return null; return { c: d.c, n: d.n, direct: d.p !== 0, play: d.g === 1 };
 }
 /** Which rooms to try, best first: the fullest one that still has a place. `mine` is the room of a host who is still alone. */
 export function pickRooms(rooms, { avoid = new Set(), mine } = {}) {
-  // two lonely hosts must not both walk over to each other: only the one with the higher code moves
-  return rooms.filter(r => r.n > 0 && r.n < 8 && r.c !== mine && !avoid.has(r.c) && (!mine || r.n > 1 || r.c < mine)).sort((a, b) => b.n - a.n || (a.c < b.c ? -1 : 1));
+  // two lonely hosts must not both walk over to each other: only the one with the higher code moves. Whoever is already playing with bots cannot move, so people come to them
+  return rooms.filter(r => r.n > 0 && r.n < 8 && r.c !== mine && !avoid.has(r.c) && (!mine || r.n > 1 || r.play || r.c < mine)).sort((a, b) => b.n - a.n || (a.c < b.c ? -1 : 1));
 }
 
 export async function openBoard(lane = '') {
@@ -25,8 +25,6 @@ export async function openBoard(lane = '') {
   const rooms = () => { const now = performance.now(); for (const [c, r] of seen) if (now - r.at > FRESH) seen.delete(c); return [...seen.values()]; };
   return {
     rooms, call: r => m?.publish(topic, enc.encode(JSON.stringify(r))),
-    /** People who are playing in open rooms right now. */
-    count: () => rooms().reduce((n, r) => n + r.n, 0),
     /** Listens until a room with people is found, at most `ms`. */
     async look(ms, avoid) { const t = performance.now(); for (;;) { const p = pickRooms(rooms(), { avoid }), gone = performance.now() - t; if (gone >= ms || (gone > 1200 && p[0]?.n > 1)) return p; await new Promise(r => setTimeout(r, 150)); } },
     close() { closed = true; m?.close(); m = null; },

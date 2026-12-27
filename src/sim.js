@@ -3,24 +3,23 @@ import { MAPS } from './maps.js';
 import { think } from './bots.js';
 
 export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
-export const RUN = 150;
-const GRAV = 800, JET = 1560, UP_MAX = 230, FALL_MAX = 380, HOP = 247, STEP_UP = 34, FUEL_SEC = 4.8; // a full tank still reaches as high as the maps need
+export const RUN = 120;
+const GRAV = 700, JET = 1400, UP_MAX = 190, FALL_MAX = 320, HOP = 190, STEP_UP = 34; // everything is slow on purpose, and flying never runs out
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
-// mag: rounds in the gun, ammo: spare rounds (-1 = endless), load: seconds to reload, zoom: how much more the scope shows, tip: hand to muzzle
+// Guns never run dry and never reload; rate: seconds between shots, zoom: how much more the scope shows, tip: hand to muzzle
 export const WEAPONS = {
-  pistol:  { rate: .21, dmg: 15, speed: 1500, grav: 0, r: 4, spread: .014, mag: 12, ammo: -1, load: 1, life: .62, knock: 60, tip: 24, zoom: 1.2 },
-  smg:     { rate: .078, dmg: 7, speed: 1550, grav: 0, r: 4, spread: .055, mag: 32, ammo: 64, load: 1.5, life: .5, knock: 32, tip: 28, zoom: 1.2 },
-  ak:      { rate: .12, dmg: 13, speed: 1750, grav: 0, r: 4, spread: .028, mag: 30, ammo: 60, load: 1.9, life: .65, knock: 60, tip: 38, zoom: 1.45 },
-  shotgun: { rate: .78, dmg: 9, pellets: 8, speed: 1400, grav: 0, r: 4, spread: .12, mag: 6, ammo: 12, load: 2.1, life: .3, knock: 75, tip: 37, zoom: 1 },
-  sniper:  { rate: 1.1, dmg: 72, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, mag: 5, ammo: 10, load: 2.4, life: .9, knock: 230, tip: 46, zoom: 2 },
-  rocket:  { rate: .9, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, mag: 1, ammo: 4, load: 1.5, life: 2.4, boom: { r: 125, dmg: 66 }, knock: 200, tip: 42, zoom: 1.35 },
+  pistol:  { rate: .21, dmg: 15, speed: 1500, grav: 0, r: 4, spread: .014, life: .62, knock: 60, tip: 24, zoom: 1.2 },
+  smg:     { rate: .078, dmg: 7, speed: 1550, grav: 0, r: 4, spread: .055, life: .5, knock: 32, tip: 28, zoom: 1.2 },
+  ak:      { rate: .12, dmg: 13, speed: 1750, grav: 0, r: 4, spread: .028, life: .65, knock: 60, tip: 38, zoom: 1.45 },
+  shotgun: { rate: .95, dmg: 9, pellets: 8, speed: 1400, grav: 0, r: 4, spread: .12, life: .3, knock: 75, tip: 37, zoom: 1 },
+  sniper:  { rate: 1.5, dmg: 72, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, life: .9, knock: 230, tip: 46, zoom: 2 },
+  rocket:  { rate: 1.6, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, life: 2.4, boom: { r: 125, dmg: 66 }, knock: 200, tip: 42, zoom: 1.35 },
 };
 export const GUN_Y = -9; // shoulder height, where bullets leave the player
 const HEAD_TOP = 42, NECK = 13, HEADSHOT = 1.5; // the head stands above the walking box, but bullets still hit it
 export const BOMB = { speed: 720, grav: 950, r: 8, boom: { r: 145, dmg: 80 } };
 const DROPS = ['smg', 'ak', 'shotgun', 'sniper', 'rocket', 'grenade', 'cha', 'cha', 'smg', 'ak', 'shotgun', 'grenade'];
-const full = gun => ({ gun, mag: WEAPONS[gun].mag, ammo: WEAPONS[gun].ammo });
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hits = (x, y, hw, hh, s) => x + hw > s.x && x - hw < s.x + s.w && y + hh > s.y && y - hh < s.y + s.h;
@@ -28,20 +27,13 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 
 /** Moves one player for one tick. Must stay free of outside state so host and client agree. */
 export function stepBody(p, i, map) {
-  const acc = (p.ground ? 1000 : 600) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
+  const acc = (p.ground ? 800 : 480) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
   p.vx += clamp(i.mx * RUN - p.vx, -acc, acc);
   const up = i.my < -.3;
   if (up && p.ground && !p.held) p.vy = -HOP;
   p.held = up;
-  p.jet = up && p.fuel > 0 && !p.burnt;
-  if (p.jet) {
-    p.vy -= JET * clamp(-i.my * 1.25, .6, 1) * DT;
-    p.fuel -= DT / FUEL_SEC;
-    if (p.fuel <= 0) { p.fuel = 0; p.burnt = true; }
-  } else {
-    p.fuel = Math.min(1, p.fuel + DT / (p.ground ? 1.6 : 4.5));
-    if (p.fuel > .22 || !up) p.burnt = p.burnt && p.fuel < .12;
-  }
+  p.jet = up;
+  if (up) p.vy -= JET * clamp(-i.my * 1.25, .6, 1) * DT;
   p.vy = clamp(p.vy + GRAV * DT, -UP_MAX - Math.max(0, p.boost || 0), FALL_MAX);
   p.boost = Math.max(0, (p.boost || 0) - 900 * DT);
   let kx = 1, ky = 1;
@@ -108,8 +100,8 @@ export class Sim {
 
   addPlayer({ id, name, char, bot = false, remote = false }) {
     const p = {
-      id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, held: false, jet: false, fuel: 1, burnt: false, boost: 0,
-      hp: 100, ...full('pistol'), alt: null, rl: 0, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
+      id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, held: false, jet: false, boost: 0,
+      hp: 100, gun: 'pistol', alt: null, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
       aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0,
     };
     this.players.set(id, p);
@@ -128,7 +120,7 @@ export class Sim {
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, hp: 100, fuel: 1, burnt: false, boost: 0, ...full('pistol'), alt: null, rl: 0, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, hp: 100, boost: 0, gun: 'pistol', alt: null, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
@@ -186,19 +178,13 @@ export class Sim {
     p.cd = Math.max(0, p.cd - DT);
     p.calm += DT;
     if (p.calm > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 7 * DT);
-    if (p.in.act !== p.actSeen) { const a = p.in.act ^ p.actSeen; p.actSeen = p.in.act; if (a & 15) this.swap(p); else if (a >> 4) this.reload(p); }
-    if (p.rl > 0 && (p.rl -= DT) <= 0) { p.rl = 0; const w = WEAPONS[p.gun], n = p.ammo < 0 ? w.mag - p.mag : Math.min(w.mag - p.mag, p.ammo); p.mag += n; if (p.ammo > 0) p.ammo -= n; }
-    if (!p.mag && !p.rl) this.reload(p);
-    if (p.in.fire && p.cd <= 0 && !p.rl && p.mag) this.shoot(p);
+    if (p.in.act !== p.actSeen) { p.actSeen = p.in.act; this.swap(p); }
+    if (p.in.fire && p.cd <= 0) this.shoot(p);
     if (p.in.bomb > p.bombSeen) { p.bombSeen = p.in.bomb; if (p.bombs > 0) this.toss(p); }
   }
 
-  /** act is two small counters in one byte: low four bits swap guns, high four bits reload. */
-  reload(p) {
-    const w = WEAPONS[p.gun]; if (p.rl || p.mag >= w.mag) return;
-    if (p.ammo) { p.rl = w.load; this.events.push(['load', p.id]); } else if (!p.mag && p.alt) { Object.assign(p, p.alt); p.alt = null; p.cd = .3; }
-  }
-  swap(p) { if (!p.alt) return; const { gun, mag, ammo } = p; Object.assign(p, p.alt); p.alt = { gun, mag, ammo }; p.rl = 0; p.cd = Math.max(p.cd, .28); this.events.push(['load', p.id]); }
+  /** `act` counts the presses of the swap button. */
+  swap(p) { if (!p.alt) return; [p.gun, p.alt] = [p.alt, p.gun]; p.cd = Math.max(p.cd, .28); this.events.push(['load', p.id]); }
 
   muzzle(p, a, tip = 26) {
     const x = p.x + Math.cos(a) * tip, y = p.y + GUN_Y + Math.sin(a) * tip;
@@ -215,7 +201,7 @@ export class Sim {
       this.projs.push({ id: this.nextId++, k: p.gun, by: p.id, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: w.life });
     }
     this.events.push(['shot', p.id, p.gun, R(x), R(y), R(a * 100)]);
-    p.cd = w.rate; p.shield = 0; p.mag--;
+    p.cd = w.rate; p.shield = 0;
   }
 
   /** Thumb aiming is rough, so pull the shot most of the way to an enemy that is nearly lined up. */
@@ -311,9 +297,8 @@ export class Sim {
         if (it.k === 'cha') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 60); }
         else if (it.k === 'grenade') { if (p.bombs >= 5) continue; p.bombs = Math.min(5, p.bombs + 2); }
         else {
-          const w = WEAPONS[it.k], same = p.gun === it.k ? p : p.alt?.gun === it.k ? p.alt : null;
-          if (same) { if (same.ammo >= w.ammo * 2) continue; same.ammo = Math.min(w.ammo * 2, same.ammo + w.ammo + w.mag); }
-          else { if (p.gun === 'pistol') p.alt = { gun: p.gun, mag: p.mag, ammo: p.ammo }; Object.assign(p, full(it.k)); p.rl = 0; p.cd = .2; } // the pistol always stays with you
+          if (p.gun === it.k || p.alt === it.k) continue;
+          p.alt = p.gun; p.gun = it.k; p.cd = .2; // the gun you were holding stays with you, one tap away
         }
         this.events.push(['get', p.id, it.k, it.x, it.y]);
         it.k = null; it.wait = 9 + Math.random() * 6;
@@ -322,12 +307,12 @@ export class Sim {
     }
   }
 
-  /** Compact state for the other phones. Field order is mirrored in client.js. */
+  /** Compact state for the other phones. Field order is mirrored in Client.snap and pack.js. */
   snapshot(events) {
     return {
       t: 's', k: this.tick, l: this.left,
-      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), R(p.fuel * 1000), p.gun, p.mag, p.bombs, p.score, p.falls,
-        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.burnt ? 4 : 0) | (p.held ? 8 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.ammo, R(p.rl * 20), p.alt?.gun || 0]),
+      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), p.gun, p.bombs, p.score, p.falls,
+        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.held ? 8 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0]),
       q: this.projs.map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),
       e: events,
