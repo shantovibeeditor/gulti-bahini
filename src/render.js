@@ -1,5 +1,5 @@
 // Draws one frame: sky, distance, level, players, effects and the on-screen controls.
-import { INK, TAU, CHARS, rr, poly, disc, ink, line } from './art.js';
+import { INK, TAU, CHARS, rr, poly, disc, ink, line, words } from './art.js';
 import * as real from './real.js';
 import { paintLevel, paintFar, SKY } from './scenery.js';
 import { play, jetSound } from './audio.js';
@@ -117,7 +117,7 @@ export class Renderer {
   /** Paper kites; plain paper without outlines in the realistic look. */
   kites(S, cx, drop, soft) { const c = this.c, lw = soft ? 0 : 1; S.kites.forEach((k, i) => { const x = ((i * 610 + this.t * 9 - cx * .35) % 2400 + 2400) % 2400 - 200, y = 70 + (i * 97) % 210 + Math.sin(this.t * .9 + i * 2) * 22 + drop * .16; c.save(); c.translate(x, y); c.beginPath(); c.moveTo(0, 18); c.quadraticCurveTo(-40, 120, -150, 260); c.lineWidth = 1.2; c.strokeStyle = 'rgba(42,16,48,.35)'; c.stroke(); c.rotate(Math.sin(this.t * 1.6 + i) * .25 + .3); poly(c, 0, -20, 17, 0, 0, 20, -17, 0); ink(c, k, 2.2 * lw); poly(c, 0, -20, 17, 0, 0, 0); ink(c, 'rgba(255,255,255,.35)', 0); poly(c, 0, 20, -6, 31, 6, 31); ink(c, '#fff3d6', 1.8 * lw); c.restore(); }); }
 
-  text(s, x, y, size, fill, edge, align = 'center', max) { const c = this.c; c.font = `800 ${size}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; if (edge) { c.lineJoin = 'round'; c.lineWidth = size * .24; c.strokeStyle = edge; c.strokeText(s, x, y, max); } c.fillStyle = fill; c.fillText(s, x, y, max); }
+  text(s, x, y, size, fill, edge, align, max) { words(this.c, s, x, y, size, fill, edge, align, max); }
   tag(p, me) { const c = this.c, y = p.y - 66, col = CHARS[p.char % CHARS.length].tag; this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
   plate(x, y, w, h, fill = 'rgba(42,16,48,.72)', edge = '#ffd23f') { const c = this.c; rr(c, x, y, w, h, 9); c.fillStyle = fill; c.fill(); if (edge) { c.lineWidth = 2; c.strokeStyle = edge; c.stroke(); } }
 

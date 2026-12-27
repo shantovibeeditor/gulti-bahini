@@ -5,7 +5,13 @@ import { goodFace } from './session.js';
 import { findFace, loadModel } from './facenet.js';
 import { toon, pack } from './toon.js';
 import MODEL from './real/face.bin?url';
+export { MODEL };
 
+/** Reads a photo the right way up. Older iPhones do not know the first way, an <img> always turns the photo by itself. */
+async function openPhoto(f) {
+  try { return await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch { /* next way */ }
+  const i = new Image(), u = URL.createObjectURL(f); i.src = u; try { await i.decode(); return i; } finally { setTimeout(() => URL.revokeObjectURL(u), 60000); }
+}
 let net = null;
 /** The face finder is 1.4 MB, so it is only fetched when someone opens this card. */
 const model = () => net ||= fetch(MODEL).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(loadModel).catch(e => { net = null; throw e; });
@@ -20,7 +26,7 @@ export function photoCard({ el, btn, card, char, old, done }) {
   const cv = el('canvas', { width: 600, height: 678 }), side = el('canvas', { width: 240, height: 240 }), c = cv.getContext('2d'), W = 600, H = 678, K = 520 / FACE.h; // K: canvas pixels per saved pixel
   let img = null, made = null, plain = false, busy = false, s = { x: 0, y: 0, k: 1 }, min = 1, timer = 0; const err = el('p.err', { role: 'alert' });
   const file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
-    const f = file.files[0]; file.value = ''; if (!f || busy) return; err.textContent = ''; let pic; try { pic = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch { err.textContent = 'ছবিটা খোলা গেল না। অন্য একটা ছবি দিন।'; look(); return; }
+    const f = file.files[0]; file.value = ''; if (!f || busy) return; err.textContent = ''; let pic; try { pic = await openPhoto(f); } catch { err.textContent = 'ছবিটা খোলা গেল না। অন্য একটা ছবি দিন।'; look(); return; }
     img = pic; made = null; plain = false; busy = true; min = Math.max(FACE.w * K / img.width, FACE.h * K / img.height); s = { x: 0, y: 0, k: min }; look(); await new Promise(r => setTimeout(r, 60)); let g = null, why = 'মুখ পাওয়া গেল না। সামনে তাকানো ছবি দিন, নয়তো আঙুলে টেনে মুখটা দাগে মেলান।';
     try { g = await gameHead(img); } catch (e) { console.error(e); why = '3D মুখ বানানো গেল না। আসল ছবিটাই দাগে মিলিয়ে নিন।'; }
     if (g?.url) { made = g.url; s.k = Math.max(min, Math.min(min * 8, FACE.h * K / g.h)); s.x = (img.width / 2 - g.x) * s.k; s.y = (img.height / 2 - g.y) * s.k; clamp(); } else { plain = true; err.textContent = why; } busy = false; zoom.value = Math.log(s.k / min) / Math.log(8) * 100; look();

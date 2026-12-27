@@ -1,6 +1,13 @@
 // Characters, weapons and pickups, all drawn as vectors in a rickshaw-painting style: flat bright paint, heavy ink line.
 export const INK = '#2a1030';
 export const TAU = Math.PI * 2;
+const FONT = '"Baloo Da 2", sans-serif', wide = new Map();
+/** One line of bold text. Safari ignores textAlign for Bangla, so the start is worked out here and the text is always drawn from the left. */
+export function words(c, s, x, y, size, fill, edge, align = 'center', max = 1e4, rim = .24) {
+  s = String(s); let w = wide.get(s); if (w === undefined) { if (wide.size > 600) wide.clear(); c.font = `800 100px ${FONT}`; c.textAlign = 'left'; wide.set(s, w = c.measureText(s).width / 100); }
+  w = Math.min(max, w * size); c.font = `800 ${size}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; x -= align === 'center' ? w / 2 : align === 'right' ? w : 0;
+  if (edge) { c.lineJoin = 'round'; c.lineWidth = size * rim; c.strokeStyle = edge; c.strokeText(s, x, y, max); } c.fillStyle = fill; c.fillText(s, x, y, max);
+}
 
 export function rr(c, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);

@@ -5,8 +5,8 @@ import { Input } from './input.js';
 import { Demo, Host, Client } from './session.js';
 import { hostRoom, joinRoom } from './net.js';
 import { CHARS } from './art.js';
-import { drawPortrait, item, peopleReady, headOf } from './real.js';
-import { photoCard } from './photo.js';
+import { drawPortrait, item, peopleReady, headOf, ASSETS } from './real.js';
+import { photoCard, MODEL } from './photo.js';
 import { unlock, play, dhol, jetSound, sound, setSound } from './audio.js';
 import { PUBLIC_URL } from './config.js';
 import { GUN_Y } from './sim.js';
@@ -51,12 +51,29 @@ function home(note) {
     el('div.board', {}, el('div.who', {}, mug, el('div', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name)), cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null,
       el('div.row.go', {}, btn('রুম খুলুন', invite.length === 5 ? '.teal' : '', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, installHint(), snd)));
 }
-/** On the web version: iPhone users get the Home Screen steps, Android users the app file. */
+const inApp = !!window.Capacitor?.isNativePlatform?.() || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone, UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // newer iPads call themselves a Mac
+/** On the web version: iPhone and iPad users get the Home Screen steps, Android users the app file. */
 function installHint() {
-  if (window.Capacitor?.isNativePlatform?.() || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone) return null;
-  if (/iPhone|iPad/.test(navigator.userAgent)) return el('button', { type: 'button', onclick: () => show(card('ফোনে অ্যাপের মতো রাখুন', el('p.msg', {}, 'Safari-র নিচে Share বোতামে চাপুন, তারপর “Add to Home Screen” বেছে নিন। এরপর আইকন থেকে খুললে পুরো স্ক্রিনে চলবে।'), btn('ঠিক আছে', '', () => home()))) }, 'অ্যাপ হিসেবে রাখুন');
-  if (/Android/.test(navigator.userAgent) && PUBLIC_URL) return el('button', { type: 'button', onclick: () => { location.href = PUBLIC_URL + 'gulti-bahini.apk'; } }, 'Android অ্যাপ');
+  if (inApp) return null;
+  if (isIOS) return el('button.get', { type: 'button', onclick: () => { play('tap'); installCard(); } }, 'iPhone-এ ইনস্টল');
+  if (/Android/.test(UA) && PUBLIC_URL) return el('button.get', { type: 'button', onclick: () => { location.href = PUBLIC_URL + 'gulti-bahini.apk'; } }, 'Android অ্যাপ');
   return null;
+}
+/** Small copies of the signs people have to look for on an iPhone. */
+function sign(kind) {
+  const c = el('canvas', { width: 80, height: 80 }), x = c.getContext('2d'); c.setAttribute('aria-hidden', 'true'); x.scale(2, 2); x.lineWidth = 2.4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = x.fillStyle = '#0a63d8';
+  if (kind === 'dots') for (const i of [11, 20, 29]) { x.beginPath(); x.arc(i, 20, 2.8, 0, 7); x.fill(); }
+  else if (kind === 'share') { x.beginPath(); x.moveTo(15, 16); x.lineTo(10, 16); x.lineTo(10, 33); x.lineTo(30, 33); x.lineTo(30, 16); x.lineTo(25, 16); x.moveTo(20, 25); x.lineTo(20, 6); x.moveTo(14.5, 11); x.lineTo(20, 5.5); x.lineTo(25.5, 11); x.stroke(); }
+  else { x.beginPath(); x.moveTo(13, 8); x.lineTo(27, 8); x.quadraticCurveTo(32, 8, 32, 13); x.lineTo(32, 27); x.quadraticCurveTo(32, 32, 27, 32); x.lineTo(13, 32); x.quadraticCurveTo(8, 32, 8, 27); x.lineTo(8, 13); x.quadraticCurveTo(8, 8, 13, 8); x.moveTo(20, 14); x.lineTo(20, 26); x.moveTo(14, 20); x.lineTo(26, 20); x.stroke(); }
+  return c;
+}
+function installCard() {
+  // pages opened inside Messenger, Facebook and the like have no "Add to Home Screen"
+  const trapped = /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Snapchat|Line\//.test(UA) || !/Safari\//.test(UA), url = location.origin + location.pathname, step = (k, ...t) => el('li', {}, k ? sign(k) : null, el('span', {}, ...t));
+  if (trapped) { const b = btn('লিংক কপি করুন', '', async () => { try { await navigator.clipboard.writeText(url); b.textContent = 'কপি হয়েছে'; } catch { prompt('লিংকটা কপি করুন', url); } }); return show(card('আগে Safari-তে খুলুন', el('p.msg', {}, 'এই পাতা এখন অন্য অ্যাপের ভেতরে খোলা, এখান থেকে ইনস্টল হয় না। লিংকটা কপি করে Safari-তে খুলুন।'), el('div.row', {}, btn('পেছনে', '.plain', () => home()), b))); }
+  show(card('iPhone-এ ইনস্টল', el('ol.steps', {}, step('dots', 'নিচে ', el('b', {}, 'তিন ফোঁটা'), ' চাপুন (না থাকলে বাদ)।'), step('share', el('b', {}, 'Share'), ' চাপুন।'), step('add', 'নিচে নেমে ', el('b', {}, 'Add to Home Screen'), ', তারপর ', el('b', {}, 'Add'), '।')),
+    el('p.msg', { style: 'font-size:14px;margin:6px 0 8px' }, 'এরপর আইকন থেকে খুলে সেখানেই নাম আর ছবি দিন।'), btn('ঠিক আছে', '', () => home())));
 }
 function card(title, ...body) { return el('div.screen', {}, el('div.board', { role: 'dialog', 'aria-label': title }, el('h2', {}, title), ...body)); }
 
@@ -119,4 +136,8 @@ function loop(now) {
 }
 if (params.has('debug')) window.gb = { get game() { return game; }, R, input, get view() { return last; } };
 Promise.race([Promise.all(['800 40px "Baloo Da 2"', '600 16px "Baloo Da 2"'].map(f => document.fonts.load(f, 'গুলতি abc 123'))), new Promise(r => setTimeout(r, 2500))]).then(() => { home(); requestAnimationFrame(loop); });
-if ('serviceWorker' in navigator && import.meta.env.PROD && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator && import.meta.env.PROD && !window.Capacitor?.isNativePlatform?.()) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // opened from its icon: fetch everything once, so it also starts and plays alone without internet
+  if (inApp) setTimeout(async () => { await navigator.serviceWorker.ready; const own = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && !u.endsWith('sw.js')); for (const u of new Set([location.pathname, ...own, ...ASSETS, MODEL])) try { await fetch(u); } catch { return; } }, 5000);
+}

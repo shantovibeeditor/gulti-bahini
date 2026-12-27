@@ -117,10 +117,16 @@ function normals(Q, tri, M) {
 
 // ---------- 5. paint ----------
 /** Clean, painted surfaces with crisp edges: each pixel takes the calmest of eight neighbourhoods. */
-function paint(C, r) {
-  const Y = new Float32Array(N); for (let i = 0; i < N; i++) Y[i] = .3 * C[0][i] + .59 * C[1][i] + .11 * C[2][i];
-  const O = C.map(() => new Float32Array(N)), at = []; for (let k = 0; k < 8; k++) { const l = [[0, 0]]; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { if (x * x + y * y > r * r + 1 || (!x && !y)) continue; let a = Math.atan2(y, x) - k * Math.PI / 4; a = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(a) <= Math.PI / 8 + .12) l.push([x, y]); } at.push(l); }
-  for (let y = 0, i = 0; y < TH; y++) for (let x = 0; x < TW; x++, i++) { let R = 0, G = 0, B = 0, W = 0; const inside = x >= r && y >= r && x < TW - r && y < TH - r; for (const l of at) { let a = 0, g = 0, b = 0, s = 0, q = 0; for (const [u, v] of l) { const j = inside ? i + v * TW + u : clamp(y + v, 0, TH - 1) * TW + clamp(x + u, 0, TW - 1), c = Y[j]; a += C[0][j]; g += C[1][j]; b += C[2][j]; s += c; q += c * c; } const n = l.length, dev = Math.max(0, q / n - (s / n) ** 2), k = 1 / (1e-5 + dev) ** 2.2; R += a / n * k; G += g / n * k; B += b / n * k; W += k; } O[0][i] = R / W; O[1][i] = G / W; O[2][i] = B / W; }
+function paint(C, r, need) {
+  const [A0, A1, A2] = C, Y = new Float32Array(N); for (let i = 0; i < N; i++) Y[i] = .3 * A0[i] + .59 * A1[i] + .11 * A2[i];
+  // eight slices around the pixel, all in flat lists: this runs millions of times
+  const U = [], V = [], ends = []; for (let k = 0; k < 8; k++) { U.push(0); V.push(0); for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) { if (x * x + y * y > r * r + 1 || (!x && !y)) continue; let a = Math.atan2(y, x) - k * Math.PI / 4; a = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(a) <= Math.PI / 8 + .12) { U.push(x); V.push(y); } } ends.push(U.length); }
+  const n = U.length, u = Int32Array.from(U), v = Int32Array.from(V), step = u.map((x, i) => v[i] * TW + x), end = Int32Array.from(ends), O = C.map(p => Float32Array.from(p)), [O0, O1, O2] = O, at = new Int32Array(n);
+  for (let y = 0, i = 0; y < TH; y++) for (let x = 0; x < TW; x++, i++) {
+    if (!need[i]) continue; if (x >= r && y >= r && x < TW - r && y < TH - r) for (let t = 0; t < n; t++) at[t] = i + step[t]; else for (let t = 0; t < n; t++) at[t] = Math.max(0, Math.min(TH - 1, y + v[t])) * TW + Math.max(0, Math.min(TW - 1, x + u[t]));
+    let R = 0, G = 0, B = 0, W = 0; for (let k = 0, t = 0; k < 8; k++) { const t0 = t, e = end[k]; let a = 0, g = 0, b = 0, m = 0, q = 0; for (; t < e; t++) { const o = at[t], c = Y[o]; a += A0[o]; g += A1[o]; b += A2[o]; m += c; q += c * c; } const c = 1 / (e - t0), d = Math.max(0, q * c - (m * c) * (m * c)), w = 1 / Math.pow(1e-5 + d, 2.2); R += a * c * w; G += g * c * w; B += b * c * w; W += w; }
+    O0[i] = R / W; O1[i] = G / W; O2[i] = B / W;
+  }
   return O;
 }
 
@@ -134,7 +140,7 @@ export function toon(img, pts, { canon, tri }, { power = .3, yaw = .27 } = {}) {
   // the photo's own light comes off the skin, so every face gets the same light in the game
   const Y = new Float32Array(N), flat = new Float32Array(N); for (let i = 0; i < N; i++) { Y[i] = .3 * C[0][i] + .59 * C[1][i] + .11 * C[2][i]; flat[i] = face[i] * (1 - Math.min(1, keep[i] * 1.6)); } let avg = 0, cnt = 1e-4; for (let i = 0; i < N; i++) { avg += Y[i] * flat[i]; cnt += flat[i]; } avg /= cnt; const lowY = blurIn(Y, flat, 24), goal = mix(avg, .56, .28);
   for (let i = 0; i < N; i++) { const k = mix(1, clamp((avg / (lowY[i] + .02)) ** .72 * goal / avg, .55, 1.9), skinIn[i]); for (let c = 0; c < 3; c++) C[c][i] = clamp(C[c][i] * k, 0, 1.2); }
-  let S = paint(C, 4); S = paint(S, 5); const L = [0, 1, 2].map(c => blurIn(S[c], flat, 9));
+  const near = blur(M, 7), need = new Uint8Array(N); for (let i = 0; i < N; i++) need[i] = near[i] > .002 || face[i] ? 1 : 0; let S = paint(C, 4, need); S = paint(S, 5, need); const L = [0, 1, 2].map(c => blurIn(S[c], flat, 9));
   for (let i = 0; i < N; i++) { const f = clamp(keep[i] * 1.5), sk = skinIn[i] * (1 - f), y0 = .3 * S[0][i] + .59 * S[1][i] + .11 * S[2][i], yl = .3 * L[0][i] + .59 * L[1][i] + .11 * L[2][i], same = sk * smooth(.2, .06, Math.abs(y0 - yl)); for (let c = 0; c < 3; c++) { const soft = mix(S[c][i], mix(L[c][i] * (y0 + .05) / (yl + .05), L[c][i], .55), same * .75); S[c][i] = soft + (C[c][i] - soft) * mix(.1, .62, f); } }
   // eyes: clean whites, darker lashes, brows and mouth line
   const lash = LIDS.map(l => line(Q, l, 1, 2.7)), mouth = line(Q, MOUTH, .6, 1.5), iris = [468, 473].map(i => { let r = 0; for (let j = 1; j < 5; j++) r += Math.hypot(Q[(i + j) * 3] - Q[i * 3], Q[(i + j) * 3 + 1] - Q[i * 3 + 1]) / 4; return [Q[i * 3], Q[i * 3 + 1], r]; });
@@ -162,14 +168,18 @@ function mirror(pts, w, canon) {
 export const HEADW = 176, HEADH = 208;
 /** Small picture to send to friends: the head in colour, and next to it its outline in grey at half size, because JPEG has no see-through. */
 export function pack(t, ok) {
-  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, full = mk(TW, TH), fx = full.getContext('2d'), d = new ImageData(new Uint8ClampedArray(t.data), TW, TH), a = new ImageData(TW, TH);
+  // one canvas for the colour and one for the outline: Safari draws a canvas late, so reusing one would put the outline in both places
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, of = d => { const c = mk(TW, TH); c.getContext('2d').putImageData(d, 0, 0); return c; }, d = new ImageData(new Uint8ClampedArray(t.data), TW, TH), a = new ImageData(TW, TH);
   // colour runs on past the edge, which keeps the edge clean and the file small
   const w = new Float32Array(N), ch = [0, 1, 2].map(c => { const p = new Float32Array(N); for (let i = 0; i < N; i++) p[i] = t.data[i * 4 + c]; return p; }); for (let i = 0; i < N; i++) w[i] = t.data[i * 4 + 3] > 200 ? 1 : 0; const near = ch.map(p => blurIn(p, w, 5)), wide = ch.map(p => blurIn(p, w, 40));
   const reach = blur(w, 5); for (let i = 0; i < N; i++) { const al = t.data[i * 4 + 3]; for (let c = 0; c < 3; c++) { d.data[i * 4 + c] = w[i] ? t.data[i * 4 + c] : reach[i] > .02 ? near[c][i] : wide[c][i]; a.data[i * 4 + c] = al; } d.data[i * 4 + 3] = a.data[i * 4 + 3] = 255; }
-  const out = mk(HEADW * 1.5, HEADH), x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.fillStyle = '#000'; x.fillRect(0, 0, out.width, out.height); fx.putImageData(d, 0, 0); x.drawImage(full, 0, 0, HEADW, HEADH); fx.putImageData(a, 0, 0); x.drawImage(full, HEADW, 0, HEADW / 2, HEADH / 2);
+  const out = mk(HEADW * 1.5, HEADH), x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.fillStyle = '#000'; x.fillRect(0, 0, out.width, out.height); x.drawImage(of(d), 0, 0, HEADW, HEADH); x.drawImage(of(a), HEADW, 0, HEADW / 2, HEADH / 2);
   for (let q = .92; q > .2; q -= .06) { const u = out.toDataURL('image/jpeg', q); if (ok(u)) return u; } return '';
 }
 /** The other way round: a loaded picture from pack() → a canvas with a see-through background. */
 export function unpackHead(img) {
-  const c = document.createElement('canvas'); c.width = HEADW; c.height = HEADH; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(img, HEADW, 0, HEADW / 2, HEADH / 2, 0, 0, HEADW, HEADH); const m = x.getImageData(0, 0, HEADW, HEADH).data; x.drawImage(img, 0, 0, HEADW, HEADH, 0, 0, HEADW, HEADH); const d = x.getImageData(0, 0, HEADW, HEADH); for (let i = 0; i < m.length; i += 4) d.data[i + 3] = clamp((m[i] - 40) / 170) * 255; x.putImageData(d, 0, 0); return c;
+  const c = document.createElement('canvas'), w = HEADW / 2, h = HEADH / 2; c.width = HEADW; c.height = HEADH; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, HEADW, 0, w, h, 0, 0, w, h); const m = x.getImageData(0, 0, w, h).data; x.drawImage(img, 0, 0, HEADW, HEADH, 0, 0, HEADW, HEADH); const d = x.getImageData(0, 0, HEADW, HEADH);
+  // the outline is enlarged here and not by the canvas, because Safari would leave it blocky
+  for (let y = 0, i = 3; y < HEADH; y++) { const v = clamp((y - .5) / 2, 0, h - 1), y0 = v | 0, y1 = Math.min(h - 1, y0 + 1), b = v - y0; for (let q = 0; q < HEADW; q++, i += 4) { const u = clamp((q - .5) / 2, 0, w - 1), x0 = u | 0, x1 = Math.min(w - 1, x0 + 1), a = u - x0, g = (X, Y) => m[(Y * w + X) * 4]; d.data[i] = clamp(((g(x0, y0) * (1 - a) + g(x1, y0) * a) * (1 - b) + (g(x0, y1) * (1 - a) + g(x1, y1) * a) * b - 40) / 170) * 255; } }
+  x.putImageData(d, 0, 0); return c;
 }

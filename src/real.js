@@ -5,6 +5,8 @@ import { goodFace } from './session.js';
 import { HEADW, HEADH, CHIN, FACEH, unpackHead } from './toon.js';
 
 const FILES = import.meta.glob('./real/*.webp', { eager: true, query: '?url', import: 'default' });
+/** Addresses of all pictures. */
+export const ASSETS = Object.values(FILES);
 const pics = {}, jobs = {};
 async function decode(url) { const r = await fetch(url), b = await r.blob(); return globalThis.createImageBitmap ? createImageBitmap(b) : new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(b); }); }
 function need(...names) { return Promise.all(names.map(n => jobs[n] ||= decode(FILES[`./real/${n}.webp`]).then(p => pics[n] = p).catch(() => { delete jobs[n]; }))); }

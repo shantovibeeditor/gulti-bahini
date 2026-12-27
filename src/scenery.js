@@ -1,8 +1,7 @@
 // Paints the two maps once into big bitmaps (level art plus distance layers).
-import { INK, TAU, rr, poly, disc, ink, line } from './art.js';
-const FONT = '"Baloo Da 2", sans-serif';
+import { INK, TAU, rr, poly, disc, ink, line, words } from './art.js';
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-function text(c, s, x, y, size, fill, edge, max) { c.font = `800 ${size}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; if (edge) { c.lineWidth = size * .22; c.strokeStyle = edge; c.strokeText(s, x, y, max); } c.fillStyle = fill; c.fillText(s, x, y, max); }
+const text = (c, s, x, y, size, fill, edge, max) => words(c, s, x, y, size, fill, edge, 'center', max, .22);
 function sign(c, x, y, w, h, s, bg, fg, edge) { rr(c, x, y, w, h, 5); ink(c, bg, 3); rr(c, x + 4, y + 4, w - 8, h - 8, 3); c.lineWidth = 1.6; c.strokeStyle = fg; c.stroke(); text(c, s, x + w / 2, y + h / 2 + 2, h * .52, fg, edge, w - 16); }
 function box(c, x, y, w, h, fill, lw = 3) { c.beginPath(); c.rect(x, y, w, h); ink(c, fill, lw); }
 
