@@ -24,7 +24,7 @@ export const RANGE = { zoom: [.7, 1.5], aim: [.3, 2.5], aimz: [.3, 2.5], dead: [
 const PICK = { q: [0, 1, 1.5, 2], fps: [0, 30, 60], hair: [0, 1, 2, 3, 4], lay: [0, 1, 2] };
 /** Every setting as the game comes, by page of the settings screen. */
 export const PLAIN = {
-  ctl: { free: true, help: true, tapfly: true, sfly: false, sshot: false }, // free: sticks appear under the thumb, help: shots pull towards an enemy, tapfly: one tap on the fly button starts and stops the engine, sfly / sshot: the sticks still fly / fire next to the buttons
+  ctl: { float: false, help: true, tapfly: true, stickfly: true, sshot: false }, // float: a stick appears where the thumb lands instead of in its own place, help: shots pull towards an enemy, tapfly: one tap on the fly button starts and stops the engine, stickfly / sshot: the sticks still fly / fire next to the buttons
   sens: { aim: 1, aimz: 1, dead: .2, pull: .58 }, // how fast the gun turns, the same through the scope, how far the stick goes before it aims and before it fires
   disp: { q: 0, fps: 0, zoom: 1, shake: true, names: true, nums: true, hair: 0, hairk: 1 }, // q: sharpness, 0 = as good as the phone can keep up with; fps: 0 = as many as the phone shows
   snd: { vol: 1, vgun: 1, vjet: 1, vfx: 1, vmus: 1 },

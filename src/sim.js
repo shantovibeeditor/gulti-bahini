@@ -3,10 +3,16 @@ import { MAPS } from './maps.js';
 import { think } from './bots.js';
 
 export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
-export const RUN = 120;
+export const RUN = 120, FLY = 150;
 const GRAV = 700, UP_MAX = 190, FALL_MAX = 320, HOP = 190, STEP_UP = 34; // everything is slow on purpose, and flying never runs out
-/** Flying: the engine starts with a clear push up and then stays on until the stick points down or is let go, so a trembling thumb never cuts it. */
-const LIFT = -.4, LIFT_AIR = -.22, CUT = .2, THRUST = 1100, SOFT = 7, SINK = 22;
+/** Flying goes where the thumb points: FLY sideways, UP_MAX up or down at full push, level when the thumb is level. LIFT: this far up takes off, less is walking. LIFT_AIR: any push up in the air starts the engine again,
+ *  and so does a push to the side after falling faster than CATCH (a small step down is just walked). CUT: pointing this far down, or letting go, switches the engine off. */
+const LIFT = -.3, LIFT_AIR = -.15, CUT = .5, CATCH = 240, THRUST = 1200, SOFT = 7;
+/** How fast a push of the stick is meant to be, 0 to 1: small pushes are gentle. */
+export const ease = v => Math.sign(v) * Math.min(1, Math.abs(v) * 1.15) ** 1.3;
+/** Life of a full player. Phones are told the share that is left, 0 to 100, so this number can change without a new VER. */
+export const HEALTH = 250;
+export const lifeLeft = p => p.hp > 0 ? Math.max(1, Math.round(p.hp / HEALTH * 100)) : 0;
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
 // Guns never run dry and never reload; rate: seconds between shots, zoom: how much more the scope shows, tip: hand to muzzle
@@ -14,13 +20,13 @@ export const WEAPONS = {
   pistol:  { rate: .21, dmg: 15, speed: 1200, grav: 0, r: 4, spread: .014, life: .78, knock: 60, tip: 24, zoom: 1.2 },
   smg:     { rate: .078, dmg: 7, speed: 1250, grav: 0, r: 4, spread: .045, life: .62, knock: 32, tip: 28, zoom: 1.2 },
   ak:      { rate: .12, dmg: 13, speed: 1400, grav: 0, r: 4, spread: .024, life: .81, knock: 60, tip: 38, zoom: 1.45 },
-  shotgun: { rate: .95, dmg: 9, pellets: 8, speed: 1200, grav: 0, r: 4, spread: .12, life: .35, knock: 75, tip: 37, zoom: 1 },
-  sniper:  { rate: 1.5, dmg: 72, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, life: .9, knock: 230, tip: 46, zoom: 2 },
-  rocket:  { rate: 1.6, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, life: 2.4, boom: { r: 125, dmg: 66 }, knock: 200, tip: 42, zoom: 1.35 },
+  shotgun: { rate: .95, dmg: 11, pellets: 8, speed: 1200, grav: 0, r: 4, spread: .12, life: .35, knock: 75, tip: 37, zoom: 1 },
+  sniper:  { rate: 1.5, dmg: 84, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, life: .9, knock: 230, tip: 46, zoom: 2 },
+  rocket:  { rate: 1.6, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, life: 2.4, boom: { r: 125, dmg: 90 }, knock: 200, tip: 42, zoom: 1.35 },
 };
 export const GUN_Y = -9; // shoulder height, where bullets leave the player
 const HEAD_TOP = 42, NECK = 13, HEADSHOT = 1.5; // the head stands above the walking box, but bullets still hit it
-export const BOMB = { speed: 720, grav: 950, r: 8, boom: { r: 145, dmg: 80 } };
+export const BOMB = { speed: 720, grav: 950, r: 8, boom: { r: 145, dmg: 100 } };
 const DROPS = ['smg', 'ak', 'shotgun', 'sniper', 'rocket', 'grenade', 'cha', 'cha', 'smg', 'ak', 'shotgun', 'grenade'];
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -29,13 +35,12 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 
 /** Moves one player for one tick. Must stay free of outside state so host and client agree. */
 export function stepBody(p, i, map) {
-  const acc = (p.ground ? 800 : 480) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
-  p.vx += clamp(i.mx * RUN - p.vx, -acc, acc);
-  p.jet = p.ground ? i.my < LIFT : p.jet ? (i.mx !== 0 || i.my !== 0) && i.my < CUT : i.my < LIFT_AIR;
+  p.jet = p.ground ? i.my < LIFT : p.jet ? (i.mx !== 0 || i.my !== 0) && i.my < CUT : i.my < LIFT_AIR || (Math.abs(i.mx) > .3 && i.my < .35 && p.vy > CATCH);
+  const acc = (p.ground ? 800 : 560) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
+  p.vx += clamp(i.mx * (p.jet ? FLY : RUN) - p.vx, -acc, acc);
   if (p.jet) {
     if (p.ground) p.vy = -HOP;
-    const k = clamp(-i.my * 1.35, 0, 1), want = SINK - (UP_MAX + SINK) * k; // how far up the thumb is, is how fast you climb; sideways glides almost level
-    p.vy += clamp((want - p.vy) * SOFT, -THRUST, THRUST) * DT; // the closer to the wanted speed, the gentler
+    p.vy += clamp((ease(i.my) * UP_MAX - p.vy) * SOFT, -THRUST, THRUST) * DT; // the closer to the wanted speed, the gentler
   } else p.vy += GRAV * DT;
   p.vy = clamp(p.vy, -UP_MAX - Math.max(0, p.boost || 0), FALL_MAX);
   p.boost = Math.max(0, (p.boost || 0) - 900 * DT);
@@ -153,7 +158,7 @@ export class Sim {
   addPlayer({ id, name, char, bot = false, remote = false }) {
     const p = {
       id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, jet: false, boost: 0,
-      hp: 100, gun: 'pistol', alt: null, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
+      hp: HEALTH, gun: 'pistol', alt: null, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
       aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0,
     };
     this.players.set(id, p);
@@ -172,7 +177,7 @@ export class Sim {
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: 100, boost: 0, gun: 'pistol', alt: null, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: HEALTH, boost: 0, gun: 'pistol', alt: null, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
@@ -229,7 +234,7 @@ export class Sim {
     p.shield = Math.max(0, p.shield - DT);
     p.cd = Math.max(p.in.fire ? -DT : 0, p.cd - DT);
     p.calm += DT;
-    if (p.calm > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 7 * DT);
+    if (p.calm > 5 && p.hp < HEALTH) p.hp = Math.min(HEALTH, p.hp + HEALTH * .07 * DT);
     if (p.in.act !== p.actSeen) { p.actSeen = p.in.act; this.swap(p); }
     if (p.in.fire && p.cd <= 0) this.shoot(p);
     if (p.in.bomb > p.bombSeen) { p.bombSeen = p.in.bomb; if (p.bombs > 0) this.toss(p); }
@@ -326,7 +331,7 @@ export class Sim {
       if (!it.k) { it.wait -= DT; if (it.wait <= 0) it.k = this.roll(); continue; }
       for (const p of this.players.values()) {
         if (p.dead || Math.abs(p.x - it.x) > 34 || Math.abs(p.y - it.y) > 42) continue;
-        if (it.k === 'cha') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 60); }
+        if (it.k === 'cha') { if (p.hp >= HEALTH) continue; p.hp = Math.min(HEALTH, p.hp + HEALTH * .6); }
         else if (it.k === 'grenade') { if (p.bombs >= 5) continue; p.bombs = Math.min(5, p.bombs + 2); }
         else {
           if (p.gun === it.k || p.alt === it.k) continue;
@@ -343,7 +348,7 @@ export class Sim {
   snapshot(events) {
     return {
       t: 's', k: this.tick, l: this.left,
-      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), p.gun, p.bombs, p.score, p.falls,
+      p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), lifeLeft(p), p.gun, p.bombs, p.score, p.falls,
         (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0]),
       q: this.projs.filter(q => q.k === 'rocket' || q.k === 'grenade').map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),

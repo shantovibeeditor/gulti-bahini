@@ -1,6 +1,7 @@
 // Touch sticks and buttons, mouse and keyboard, all turned into one input: move, aim, fire, bomb.
 import { S, STICK, on } from './settings.js';
-const REACH = 80 / STICK, keys = new Set(); // how far a thumb travels for full speed, in stick radii
+import { ease } from './sim.js';
+const REACH = 80 / STICK, WALK = 64 / STICK, OFF = .55, keys = new Set(); // how far a thumb travels for full effect, in stick radii: aiming is finer, moving is at full speed when the knob touches the ring. OFF: no flying, without dropping through a thin floor
 export class Input {
   constructor(cv, toStage) {
     this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false; this.fingers = new Set(); this.homes = null; this.held = {}; this.engine = false; this.rise = this.landed = 0;
@@ -23,32 +24,33 @@ export class Input {
     if (e.pointerType === 'mouse') { this.touch = false; this.mouse = { x, y, fire: e.button === 0 }; if (e.button === 2) { this.scope = !this.scope; this.mouse.fire = false; } return; }
     this.touch = true; this.fingers.add(e.pointerId); const far = h => Math.hypot(x - h.x, y - h.y), h = this.homes, side = h ? far(h.left) <= far(h.right) ? 'left' : 'right' : x < W * .45 ? 'left' : 'right', home = h?.[side], old = this[side];
     if (old && this.fingers.has(old.id)) return; // a second finger or the palm on the same side must not take the stick away
-    if (!S.free && home && far(home) > home.r * 2) return; const r = home?.r || STICK; this[side] = S.free || !home ? { id: e.pointerId, ox: x, oy: y, x, y, r } : { id: e.pointerId, ox: home.x, oy: home.y, x, y, r, still: true };
+    if (!S.float && home && far(home) > home.r * 2) return; const at = S.float || !home ? { x, y } : home; this[side] = { id: e.pointerId, ox: at.x, oy: at.y, x, y, r: home?.r || STICK }; // the ring stays where it is, only the knob goes with the thumb
   }
   move(e) {
     if (!this.on) return; const [x, y] = this.toStage(e.clientX, e.clientY);
     if (e.pointerType === 'mouse') { this.mouse = { x, y, fire: this.mouse?.fire || false }; return; }
-    for (const s of [this.left, this.right, this.held.shoot, this.held.shoot2]) if (s && s.id === e.pointerId) { s.x = x; s.y = y; const d = Math.hypot(x - s.ox, y - s.oy), max = s.r * 1.5; if (d > max && !s.still) { const k = (d - max) / d; s.ox += (x - s.ox) * k; s.oy += (y - s.oy) * k; } }
+    for (const s of [this.left, this.right]) if (s && s.id === e.pointerId) { s.x = x; s.y = y; }
+    for (const s of [this.held.shoot, this.held.shoot2]) if (s && s.id === e.pointerId) { s.x = x; s.y = y; const d = Math.hypot(x - s.ox, y - s.oy), max = s.r * 1.5; if (d > max) { const k = (d - max) / d; s.ox += (x - s.ox) * k; s.oy += (y - s.oy) * k; } }
   }
   up(e) { this.fingers.delete(e.pointerId); for (const k in this.held) if (this.held[k].id === e.pointerId) delete this.held[k]; if (e.pointerType === 'mouse') { if (this.mouse) this.mouse.fire = false; return; } if (this.left?.id === e.pointerId) this.left = null; if (this.right?.id === e.pointerId) this.right = null; }
-  /** Up and down with the fly button on the screen. b: the stick, down is positive. */
-  climb(p, b) {
-    const idle = S.sfly ? b : Math.max(.3, b); // .3 lets the engine go
-    if (!S.tapfly) { if (!this.held.fly && this.rise <= 0) return idle; this.rise--; return b > 0 ? b * .93 - 1 : -1; } // held: up, and pulling the stick down slows that to hovering
+  /** Up and down with the fly button on the screen. a, b: the stick, right and down are positive. While the engine runs the stick says where to, without it the character climbs (held) or hovers (tapped). */
+  climb(p, a, b) {
+    const idle = S.stickfly ? b : Math.max(OFF, b), go = Math.hypot(a, b) > .12 ? Math.min(.46, b) || -.01 : 0;
+    if (!S.tapfly) { if (!this.held.fly && this.rise <= 0) return idle; if (this.rise > 0) { this.rise--; return -1; } if (p?.ground && !p.jet) return b > .2 ? OFF : -1; return go || -1; }
     if (!this.engine) return idle; if (this.rise > 0) { this.rise--; return -1; }
-    if (p?.ground && !p.jet) { if (++this.landed > 5) this.engine = false; return .3; } this.landed = 0; // back on the ground: the engine is off again
-    if (b > .55) return b; const my = b < 0 ? b * .92 - .08 : b * .4 - .08; return p && !p.jet ? Math.min(my, -.5) : my; // the stick steers, let go of it to hover
+    if (p?.ground && !p.jet) { if (++this.landed > 5) this.engine = false; return OFF; } this.landed = 0; // back on the ground: the engine is off again
+    if (b > OFF) return b; const my = go || -.01; return p && !p.jet ? Math.min(my, -.5) : my; // all the way down drops
   }
   /** me = where my character is on the stage, for mouse aiming, with the character itself in me.p. */
   read(me) {
     let mx = 0, my = 0, fire = false;
     const k = (...n) => n.some(c => keys.has(c));
     if (k('KeyA', 'ArrowLeft')) mx--; if (k('KeyD', 'ArrowRight')) mx++; if (k('KeyW', 'ArrowUp')) my--; if (k('KeyS', 'ArrowDown')) my++;
-    const v = s => { const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), m = Math.min(1, d / (REACH * (s.r || STICK))); return d < 9 ? [0, 0, 0] : [dx / d * m, dy / d * m, m]; };
-    if (this.left) { const L = this.left, [p, q] = v(L); L.a = L.a === undefined ? p : L.a + (p - L.a) * .4; L.b = L.b === undefined ? q : L.b + (q - L.b) * .3; const a = Math.abs(L.a) < .03 ? 0 : L.a, b = Math.abs(L.b) < .03 ? 0 : L.b; if (a || b) { // the trembling of a thumb is smoothed away, also when it crosses the middle
-      mx = Math.sign(a) * Math.min(1, Math.abs(a) * 1.15) ** 1.3; my = b; } } // a small push walks slowly; the rules decide when a push up starts the engine
-    else if (keys.size && my === 0) my = .3; // keyboard: letting go of W ends the flight
-    if (this.touch && on('fly') && !keys.size) my = this.climb(me?.p, my);
+    const v = (s, far = REACH) => { const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), m = Math.min(1, d / (far * (s.r || STICK))); return d < 9 ? [0, 0, 0] : [dx / d * m, dy / d * m, m]; };
+    if (this.left) { const L = this.left, [p, q] = v(L, WALK); L.a = L.a === undefined ? p : L.a + (p - L.a) * .4; L.b = L.b === undefined ? q : L.b + (q - L.b) * .3; const a = Math.abs(L.a) < .03 ? 0 : L.a, b = Math.abs(L.b) < .03 ? 0 : L.b; if (a || b) { // the trembling of a thumb is smoothed away, also when it crosses the middle
+      mx = ease(a); my = b; } } // a small push walks slowly; the rules decide when a push up starts the engine
+    else if (keys.size && my === 0) my = OFF; // keyboard: letting go of W ends the flight
+    if (this.touch && on('fly') && !keys.size) my = this.climb(me?.p, mx, my);
     const { shoot, shoot2 } = this.held, aims = this.right || [shoot, shoot2].find(q => q && Math.hypot(q.x - q.ox, q.y - q.oy) > q.r * .5), dead = this.right ? S.dead : .3; // a finger that slides off a fire button aims with it
     if (aims) { const [a, b, m] = v(aims); if (m > dead) { let d = Math.atan2(b, a) - this.aim; d = Math.atan2(Math.sin(d), Math.cos(d)); this.aim += d * Math.min(.4, (.03 + .1 * Math.min(1, (m - dead) / .6)) * (me?.scoped ? S.aimz : S.aim)); this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = !!this.right && (!on('shoot') || S.sshot) && (this.firing ? m > S.pull * .69 : m > S.pull && Math.abs(d) < .7); this.hold = 18; } } // thumbs tremble most near the middle, so the aim follows slowly there; shots wait until the gun has come round, and once they flow a small slip of the thumb does not stop them
     else if (this.touch) { if (this.hold > 0) this.hold--; else if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }

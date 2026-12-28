@@ -1,5 +1,5 @@
 // Computer players: walk a coarse grid path to a goal, then aim and shoot.
-import { blocked, sees, angDiff, clamp, WEAPONS, DT, HH, GUN_Y } from './sim.js';
+import { blocked, sees, angDiff, clamp, WEAPONS, DT, HH, GUN_Y, lifeLeft } from './sim.js';
 
 const C = 40;
 const LEVELS = [
@@ -67,9 +67,9 @@ export function think(p, sim) {
   if (m.t <= 0) {
     m.t = .45 + Math.random() * .35;
     let gx = foe?.x ?? sim.map.w / 2, gy = foe?.y ?? 300;
-    let item = null, id = p.hp < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
+    const life = lifeLeft(p); let item = null, id = life < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
     for (const it of sim.items) {
-      if (!it.k || p.gun === it.k || p.alt === it.k || (it.k === 'cha' && p.hp > 70) || (p.hp < 45 && it.k !== 'cha')) continue;
+      if (!it.k || p.gun === it.k || p.alt === it.k || (it.k === 'cha' && life > 70) || (life < 45 && it.k !== 'cha')) continue;
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
@@ -94,7 +94,7 @@ export function think(p, sim) {
     const rise = dy < -14 || (dy < 12 && p.vy > 60 && !p.ground);
     if (rise) out.my = -1;
     else if (dy > 30 && Math.abs(dx) < 30) out.my = 1;
-    else if (!p.ground) out.my = dy > 26 ? .3 : clamp(dy / 50 - .1, -1, 0); // let go to fall, otherwise glide along
+    else if (!p.ground) out.my = dy > 26 ? .55 : clamp(dy / 50 - .1, -1, 0); // let go to fall, otherwise glide along
   }
 
   if (foe) {

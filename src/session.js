@@ -1,6 +1,6 @@
 // One play session. Demo: bots behind the menu. Host: runs the rules for everyone. Client: predicts itself, smooths the rest.
 import { VER } from './config.js';
-import { Sim, stepBody, swapGuns, aimShot, WEAPONS, HZ, DT, MAX_PLAYERS } from './sim.js';
+import { Sim, lifeLeft, stepBody, swapGuns, aimShot, WEAPONS, HZ, DT, MAX_PLAYERS } from './sim.js';
 import { MAPS } from './maps.js';
 import { pack, unpack, packInputs, unpackInputs } from './pack.js';
 import { politeName } from './open.js';
@@ -26,7 +26,7 @@ export class Demo {
 }
 
 function simView(sim, me, k) {
-  return { map: sim.map, me, left: sim.left, count: 0, projs: sim.projs.filter(q => !WEAPONS[q.k] || WEAPONS[q.k].boom).map(q => ({ ...q, x: q.px + (q.x - q.px) * k, y: q.py + (q.y - q.py) * k })), items: sim.items, players: [...sim.players.values()].map(p => ({ ...p, x: p.px + (p.x - p.px) * k, y: p.py + (p.y - p.py) * k, shield: p.shield > 0 })) };
+  return { map: sim.map, me, left: sim.left, count: 0, projs: sim.projs.filter(q => !WEAPONS[q.k] || WEAPONS[q.k].boom).map(q => ({ ...q, x: q.px + (q.x - q.px) * k, y: q.py + (q.y - q.py) * k })), items: sim.items, players: [...sim.players.values()].map(p => ({ ...p, x: p.px + (p.x - p.px) * k, y: p.py + (p.y - p.py) * k, hp: lifeLeft(p), shield: p.shield > 0 })) };
 }
 
 export class Host {
