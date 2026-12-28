@@ -12,10 +12,10 @@ import { CHARS } from './art.js';
 import { drawPortrait, item, peopleReady, headOf, ASSETS } from './real.js';
 import { photoCard, MODEL } from './photo.js';
 import { unlock, play, dhol, jetSound } from './audio.js';
-import { setupCard, arranger } from './setup.js';
-import { S, place } from './settings.js';
-import { PUBLIC_URL, VER } from './config.js';
-import { GUN_Y, Sim } from './sim.js';
+import { setupScreen, arranger } from './setup.js';
+import { S, place, on, corner } from './settings.js';
+import { PUBLIC_URL, SHOWN } from './config.js';
+import { GUN_Y, Sim, WEAPONS } from './sim.js';
 
 const $ui = document.getElementById('ui'), cv = document.getElementById('stage'), R = new Renderer(cv), input = new Input(cv, (x, y) => R.toStage(x, y));
 const params = new URLSearchParams(location.search), LANE = params.get('lane') || '', toLatin = s => String(s).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
@@ -62,7 +62,7 @@ function home(note) {
   const mug = el('button.mug', { type: 'button', onclick: () => { unlock(); play('tap'); askPhoto(); } }, face(me.char, 60, me.face), el('span', {}, el('b', {}, me.face ? 'ছবি বদলান' : 'নিজের মুখ দিন'), me.face ? 'এই মুখেই খেলবেন' : 'ছবি দিলে চরিত্রে আপনার মুখ'));
   show(el('div.screen', {}, el('div.title', {}, el('h1', {}, 'ইকু', el('span', {}, 'বাহিনী')), el('p', {}, 'নিজের মুখে, সবাই মিলে লড়াই')),
     el('div.board', {}, el('div.who', {}, mug, el('div', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name)), cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null, btn('অনলাইনে খেলুন', invite.length === 5 ? '.teal' : '', askOnline),
-      el('div.row.go', {}, btn('রুম খুলুন', '.teal', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, inApp ? null : el('button.get', { type: 'button', onclick: () => { play('tap'); welcome(); } }, 'ইনস্টল'), el('button', { type: 'button', onclick: () => { play('tap'); invite2(); } }, 'বন্ধুদের ডাকুন'), el('button', { type: 'button', onclick: () => { unlock(); play('tap'); setup(); } }, 'সেটিং')), el('div.top', {}, el('button.live', { type: 'button', hidden: true, onclick: () => { play('tap'); askOnline(); } }), el('small', {}, 'ভার্সন ' + bn(VER)))));
+      el('div.row.go', {}, btn('রুম খুলুন', '.teal', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, inApp ? null : el('button.get', { type: 'button', onclick: () => { play('tap'); welcome(); } }, 'ইনস্টল'), el('button', { type: 'button', onclick: () => { play('tap'); invite2(); } }, 'বন্ধুদের ডাকুন'), el('button', { type: 'button', onclick: () => { unlock(); play('tap'); setup(); } }, 'সেটিং')), el('div.top', {}, el('button.live', { type: 'button', hidden: true, onclick: () => { play('tap'); askOnline(); } }), el('small', {}, 'ভার্সন ' + bn(SHOWN)))));
 }
 const inApp = !!window.Capacitor?.isNativePlatform?.() || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone, UA = navigator.userAgent;
 const isIOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // newer iPads call themselves a Mac
@@ -185,11 +185,12 @@ const openUi = { ...ui, lost: () => hunt(), full: () => hunt(), ended: () => hun
 function askLeave() { if (asking) return; asking = true; input.reset(); input.on = false; const back = () => { asking = false; input.on = true; show(); }; show(card('খেলা ছেড়ে যাবেন?', el('p.msg', {}, game instanceof Host && !game.solo && !game.open ? 'আপনি হোস্ট, বের হলে সবার খেলা বন্ধ হয়ে যাবে।' : 'এই খেলার স্কোর থাকবে না।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('খেলতে থাকুন', '', back)))); }
 
 /** Settings: from the first screen, or from the wheel during a match (which goes on meanwhile). */
+let page = 'ctl';
 function setup() {
   const live = playing && game.phase === 'play'; if (live) { if (asking) return; asking = true; input.reset(); input.on = false; }
   const close = () => { if (!live) return home(); asking = false; input.on = true; show(); };
-  const open = () => { if (still) { still = null; turnedUI = false; R.reset(); } show(setupCard({ el, btn, seg, again: open, arrange, close })); };
-  const arrange = () => { if (!live) { still = practice(); turnedUI = true; R.reset(); } const e = arranger({ el, btn, cv, R, done: open }); show(e.panel); editor = e; }; open();
+  const open = () => { if (still) { still = null; turnedUI = false; R.reset(); } show(setupScreen({ el, R, page, turn: p => { page = p; }, arrange, close })); };
+  const arrange = () => { if (!live) { still = practice(); turnedUI = true; R.reset(); } const e = arranger({ el, cv, R, done: open }); show(e.panel); editor = e; }; open();
 }
 /** A quiet scene to arrange the buttons on. */
 function practice() {
@@ -202,13 +203,13 @@ let lock = null; async function wake(on) { try { if (on) lock = await navigator.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) wake(true); }); addEventListener('pointerdown', unlock); addEventListener('keydown', e => { if (e.key === 'Escape' && playing && !asking && game.phase === 'play') askLeave(); });
 let prev = performance.now(), last = null;
 function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(.1, Math.max(0, (now - prev) / 1000)); prev = now;
-  const live = game instanceof Demo || (playing && game.phase === 'play'), at = p => { return R.toScreen(p.x, p.y + GUN_Y); };
+  requestAnimationFrame(loop); if (S.fps && now - prev < 1000 / S.fps - 4) return; const dt = Math.min(.1, Math.max(0, (now - prev) / 1000)); prev = now;
+  const live = game instanceof Demo || (playing && game.phase === 'play'), at = p => ({ ...R.toScreen(p.x, p.y + GUN_Y), p, scoped: input.scope && WEAPONS[p.gun]?.zoom > 1 });
   if (still) { loop.from = still; last = still.view; }
   else if (live) { loop.from = game; last = game.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); last.leave = askLeave; last.setup = setup; } else if (!playing) { loop.from = loop.bg ||= new Demo(me.face); last = loop.bg.frame(dt, input, (e, v) => R.events(e, v), at); if (last.fresh) R.reset(); }
   if (last) R.frame(last, dt, input);
 }
-if (params.has('debug')) window.gb = { set: { S, place }, get game() { return game; }, get here() { return here; }, R, input, get view() { return last; } };
+if (params.has('debug')) window.gb = { set: { S, place, on, corner }, get game() { return game; }, get here() { return here; }, R, input, get view() { return last; } };
 Promise.race([Promise.all(['800 40px "Baloo Da 2"', '600 16px "Baloo Da 2"'].map(f => document.fonts.load(f, 'গুলতি abc 123'))), new Promise(r => setTimeout(r, 2500))]).then(() => { inApp || params.has('debug') !== params.has('land') || (localStorage.getItem('gb.web') && !params.has('land')) ? home() : welcome(); requestAnimationFrame(loop); });
 if ('serviceWorker' in navigator && import.meta.env.PROD && !window.Capacitor?.isNativePlatform?.()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

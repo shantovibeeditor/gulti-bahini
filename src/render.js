@@ -3,7 +3,7 @@ import { INK, TAU, CHARS, rr, poly, disc, ink, line, words } from './art.js';
 import * as real from './real.js';
 import { paintLevel, paintFar, SKY } from './scenery.js';
 import { play, jetSound } from './audio.js';
-import { S, place } from './settings.js';
+import { S, PARTS, place, corner } from './settings.js';
 import { WEAPONS, GUN_Y, bulletsOf, reach } from './sim.js';
 
 const FONT = '"Baloo Da 2", sans-serif', VIEW = 470;
@@ -14,8 +14,9 @@ function art(map) { const w = real.world(map.id); if (w) { cache.clear(); return
 /** Moves v[0] towards `to` like a soft spring: starts gently and stops gently. v[1] is its speed, T roughly the time it takes. */
 function ease(v, to, T, dt) { const w = 2 / T, x = w * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), d = v[0] - to, q = (v[1] + w * d) * dt; v[1] = (v[1] - w * q) * e; v[0] = to + (d + q) * e; return v[0]; }
 
+export const HAIR = ['#ffffff', '#ffe14d', '#5dff7a', '#53e0ff', '#ff6b5e'];
 export class Renderer {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
 
   /** The stage is always landscape. In portrait the canvas is turned, so rotation lock on the phone does not matter. */
   resize() {
@@ -24,6 +25,8 @@ export class Renderer {
     const p = document.getElementById('safe'); if (p) { const s = getComputedStyle(p), g = n => parseFloat(s[n]) || 0; const [t, r, b, l] = [g('paddingTop'), g('paddingRight'), g('paddingBottom'), g('paddingLeft')]; this.safe = turned ? { l: t, t: r, r: b, b: l } : { l, r, t, b }; }
     this.zoom = this.H / this.vh; this.u = Math.max(.8, Math.min(1.5, this.H / 400));
   }
+  /** After the sharpness in the settings has changed. */
+  sharpen() { this.q = S.q || 2; this.slow = 0; this.resize(); }
   /** Photo head of a player, or null. main.js points this at the current game. */
   headOf() { return null; }
   toStage(x, y) { return this.turned ? [y, innerWidth - x, this.W, this.H] : [x, y, this.W, this.H]; }
@@ -51,7 +54,7 @@ export class Renderer {
         this.burst(x, y, 14, 120, i => ({ life: .8 + Math.random() * .7, r: 24 + Math.random() * 16, g: -90, col: i % 3 ? '#6d655e' : '#3c3836', puff: 1 }));
         this.burst(x, y, 22, 560, i => ({ life: .7, r: i % 3 ? 1.8 : 3.4, g: 900, vr: 14, col: ['#ffd27a', '#ff9a3c', '#7a6a58'][i % 3], stick: i % 2 }));
       }
-      else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(3, this.shake + 1); }
+      else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = S.nums && this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else if (S.nums) this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(3, this.shake + 1); }
       else if (n === 'ko') {
         const [, , , k, x, y, vx, vy, head] = e, p = by(a), q = by(b); if (!p) continue; play('ko', vol(x, y)); if (b === view.me && a !== b) play('win', .7);
         this.dolls.push({ i: p.char, id: a, x, y, vx: vx * .6, vy: Math.min(vy, 0) * .5 - 420, rot: 0, vr: (vx < 0 ? -1 : 1) * 9, t: 0 }); this.burst(x, y, 8, 110, () => ({ life: .7, r: 16, g: -50, col: '#e6ddcf', puff: 1 }));
@@ -85,7 +88,7 @@ export class Renderer {
 
   frame(view, dt, input) {
     const { c, W, H } = this, map = view.map, A = art(map), pic = !(A instanceof Map), me = view.players.find(p => p.id === view.me); this.t += dt;
-    this.slow = this.slow * .97 + (dt > .037 ? 1 : 0) * .03; if (this.slow > .55 && this.q > 1.1 && this.t > 4) { this.q = Math.max(1, this.q - .35); this.slow = 0; this.resize(); }
+    this.slow = this.slow * .97 + (dt > .037 ? 1 : 0) * .03; if (!S.q && !S.fps && this.slow > .55 && this.q > 1.1 && this.t > 4) { this.q = Math.max(1, this.q - .35); this.slow = 0; this.resize(); }
     // camera
     const far = input?.scope && me && !me.dead && !view.demo ? WEAPONS[me.gun].zoom : 1, snap = this.snap, f = snap ? 1 : 1 - Math.exp(-dt * 13); this.snap = false;
     const tall = Math.min(map.h, VIEW / S.zoom * far); if (snap) this.view = [tall, 0]; this.vh = ease(this.view, tall, .4, dt); const Z = this.zoom = H / this.vh, VH = this.vh, VW = W / Z;
@@ -148,7 +151,7 @@ export class Renderer {
   kites(sky, cx, drop, soft) { const c = this.c, lw = soft ? 0 : 1; sky.kites.forEach((k, i) => { const x = ((i * 610 + this.t * 9 - cx * .35) % 2400 + 2400) % 2400 - 200, y = 70 + (i * 97) % 210 + Math.sin(this.t * .9 + i * 2) * 22 + drop * .16; c.save(); c.translate(x, y); c.beginPath(); c.moveTo(0, 18); c.quadraticCurveTo(-40, 120, -150, 260); c.lineWidth = 1.2; c.strokeStyle = 'rgba(42,16,48,.35)'; c.stroke(); c.rotate(Math.sin(this.t * 1.6 + i) * .25 + .3); poly(c, 0, -20, 17, 0, 0, 20, -17, 0); ink(c, k, 2.2 * lw); poly(c, 0, -20, 17, 0, 0, 0); ink(c, 'rgba(255,255,255,.35)', 0); poly(c, 0, 20, -6, 31, 6, 31); ink(c, '#fff3d6', 1.8 * lw); c.restore(); }); }
 
   text(s, x, y, size, fill, edge, align, max) { words(this.c, s, x, y, size, fill, edge, align, max); }
-  tag(p, me) { const c = this.c, y = p.y - 66, col = CHARS[p.char % CHARS.length].tag; this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
+  tag(p, me) { const c = this.c, y = p.y - 66, col = CHARS[p.char % CHARS.length].tag; if (S.names) this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
   plate(x, y, w, h, fill = 'rgba(42,16,48,.72)', edge = '#ffd23f') { const c = this.c; rr(c, x, y, w, h, 9); c.fillStyle = fill; c.fill(); if (edge) { c.lineWidth = 2; c.strokeStyle = edge; c.stroke(); } }
 
   /** Short praise after a knock-out: head shots and quick runs. */
@@ -161,13 +164,13 @@ export class Renderer {
 
   hud(view, me, input, dt) {
     const c = this.c, D = this.dpr, { u, W, H, s } = this.room, edit = this.edit, touch = input.touch || !!edit; c.setTransform(D * u, 0, 0, D * u, 0, 0); input.buttons = [];
+    if (edit) this.paper(W, H, edit);
     // arrows toward enemies outside the view
-    if (me && !me.dead) for (const p of view.players) { if (p === me || p.dead) continue; const q = this.toScreen(p.x, p.y), x = q.x / u, y = q.y / u; if (x > 0 && x < W && y > 0 && y < H) continue; const a = Math.atan2(y - H / 2, x - W / 2), k = Math.min((W / 2 - 26 - s.l) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 22) / Math.abs(Math.sin(a) || 1e-6)); c.save(); c.translate(W / 2 + Math.cos(a) * k, H / 2 + Math.sin(a) * k); c.rotate(a); c.globalAlpha = .85; poly(c, 11, 0, -7, -8, -3, 0, -7, 8); ink(c, CHARS[p.char % CHARS.length].tag, 2.4, '#fff3d6'); c.restore(); c.globalAlpha = 1; }
+    if (me && !me.dead && !edit) for (const p of view.players) { if (p === me || p.dead) continue; const q = this.toScreen(p.x, p.y), x = q.x / u, y = q.y / u; if (x > 0 && x < W && y > 0 && y < H) continue; const a = Math.atan2(y - H / 2, x - W / 2), k = Math.min((W / 2 - 26 - s.l) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 22) / Math.abs(Math.sin(a) || 1e-6)); c.save(); c.translate(W / 2 + Math.cos(a) * k, H / 2 + Math.sin(a) * k); c.rotate(a); c.globalAlpha = .85; poly(c, 11, 0, -7, -8, -3, 0, -7, 8); ink(c, CHARS[p.char % CHARS.length].tag, 2.4, '#fff3d6'); c.restore(); c.globalAlpha = 1; }
     /** Draws one part of the screen around 0,0 at the place and size the player chose. see(a) sets how clear the next strokes are. */
-    const part = (id, draw, tap) => {
-      const p = place(id, W, H, s, u); if (p.off && !edit) return; const o = edit ? p.off ? .15 : Math.max(.3, p.o) : p.o, see = a => { c.globalAlpha = a * o; };
-      if (tap) input.buttons.push({ x: p.x * u, y: p.y * u, r: Math.min(p.w, p.h) / 2 * p.k * u, tap }); c.save(); c.translate(p.x, p.y); c.scale(p.k, p.k); see(1); draw(see, p); c.restore(); c.globalAlpha = 1;
-      if (edit) { const on = edit.id === id, w = p.w * p.k + 6, h = p.h * p.k + 6; rr(c, p.x - w / 2, p.y - h / 2, w, h, 8); if (on) { c.fillStyle = 'rgba(255,210,63,.2)'; c.fill(); } c.lineWidth = on ? 3 : 1.6; c.setLineDash(on ? [] : [6, 5]); c.strokeStyle = on ? '#ffd23f' : 'rgba(255,255,255,.75)'; c.stroke(); c.setLineDash([]); }
+    const part = (id, draw, tap, key) => {
+      const p = place(id, W, H, s, u); if (p.off) return; const o = edit ? Math.max(.25, p.o) : p.o, see = a => { c.globalAlpha = a * o; };
+      if (tap || key) input.buttons.push({ x: p.x * u, y: p.y * u, r: Math.min(p.w, p.h) / 2 * p.k * u, tap, key }); c.save(); c.translate(p.x, p.y); c.scale(p.k, p.k); see(1); draw(see, p); c.restore(); c.globalAlpha = 1; if (edit) this.outline(id, p, edit.id === id, W, H);
     };
     if (me) {
       part('hp', see => {
@@ -193,19 +196,24 @@ export class Renderer {
     if (this.praise?.t > 0) { this.praise.t -= dt; const q = Math.min(1, this.praise.t * 3); c.globalAlpha = q; this.text(this.praise.s, W / 2, H * .24 - (1.6 - this.praise.t) * 8, 27, '#ffd23f', INK); c.globalAlpha = 1; }
     if (view.note) this.text(view.note, W / 2, H * .2, 18, '#fff', INK, 'center', W * .8);
     // aim: a crosshair, and dark edges with a finer cross while looking through the scope
-    const zoomed = input.scope && me && !me.dead && WEAPONS[me.gun].zoom > 1, m = me && !me.dead && !(view.count > 0) ? this.mouseAt(input, me) : null;
-    if (m) { const x = m.x / u, y = m.y / u, g = zoomed ? 5 : 8, L = zoomed ? 22 : 7; c.globalAlpha = .85; for (const [w, col] of [[3.4, 'rgba(20,10,20,.55)'], [1.5, zoomed ? '#ff5a4a' : '#fff']]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
+    const zoomed = input.scope && me && !me.dead && WEAPONS[me.gun].zoom > 1, m = me && !me.dead && !edit && !(view.count > 0) ? this.mouseAt(input, me) : null;
+    if (m) { const x = m.x / u, y = m.y / u, n = S.hairk, g = zoomed ? 5 : 8 * n, L = zoomed ? 22 : 7 * n; c.globalAlpha = .85; for (const [w, col] of [[3.4 * n, 'rgba(20,10,20,.55)'], [1.5 * n, zoomed && !S.hair ? '#ff5a4a' : HAIR[S.hair]]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
     if (zoomed) { const g = c.createRadialGradient(W / 2, H / 2, H * .5, W / 2, H / 2, W * .62); g.addColorStop(0, 'rgba(10,6,12,0)'); g.addColorStop(1, 'rgba(10,6,12,.5)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
     // controls
     if (!touch) return; const mid = id => { const p = place(id, W, H, s, u); return { x: p.x * u, y: p.y * u, r: p.w / 2 * p.k * u, o: p.o }; }; input.homes = { left: mid('move'), right: mid('fire') };
     // the small buttons fade while the player stands behind them
     const spot = me && this.toScreen(me.x, me.y), veil = id => { const p = place(id, W, H, s, u); return spot && !edit && Math.hypot(spot.x / u - p.x, spot.y / u - p.y) < 60 + p.w * p.k / 2 ? .45 : 1; };
     if (me) {
-      const small = (id, on, tap, draw) => part(id, (see, p) => { see((on ? .92 : .38) * veil(id)); disc(c, 0, 0, p.w / 2); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#fff3d6'; c.stroke(); draw(); }, tap);
+      const small = (id, on, tap, draw) => part(id, (see, p) => { see((on || edit ? .92 : .38) * veil(id)); disc(c, 0, 0, p.w / 2); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#fff3d6'; c.stroke(); draw(); }, tap);
       small('scope', WEAPONS[me.gun].zoom > 1, () => { input.scope = !input.scope; }, () => { const q = input.scope ? '#ffd23f' : '#fff'; disc(c, 0, 0, 9); c.lineWidth = 2; c.strokeStyle = q; c.stroke(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, q, 2, a * 4, b * 4, a * 13, b * 13); });
       small('swap', !!me.alt, () => { input.swaps++; }, () => real.gun(c, me.alt || 'pistol', 32));
     }
     part('bomb', see => { see((me?.bombs ? .95 : .4) * veil('bomb')); disc(c, 0, 0, 25); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.translate(0, 1); c.scale(1.25, 1.25); real.boma(c, 0); }, () => input.bombs++);
+    /** A button that works for as long as it is held. */
+    const press = (id, col, r, draw, lit = !!input.held[id]) => part(id, see => { see((lit ? 1 : .88) * veil(id)); disc(c, 0, 0, r); c.fillStyle = col; c.fill(); if (lit) { c.fillStyle = 'rgba(255,255,255,.3)'; c.fill(); } c.lineWidth = 3; c.strokeStyle = lit ? '#ffd23f' : '#fff3d6'; c.stroke(); draw(); }, null, id);
+    press('fly', '#17a398', 29.5, () => { for (const y of [-7, 4]) { c.beginPath(); c.moveTo(-10, y + 5); c.lineTo(0, y - 5); c.lineTo(10, y + 5); c.lineWidth = 4.6; c.strokeStyle = '#fff3d6'; c.stroke(); } poly(c, -5, 14, 0, 22, 5, 14); c.fillStyle = '#ffd23f'; c.fill(); }, S.tapfly ? input.engine : !!input.held.fly);
+    const shell = k => () => { c.save(); c.scale(k, k); c.rotate(Math.PI / 4); for (const x of [-8, 0, 8]) { c.beginPath(); c.moveTo(x - 3, 11); c.lineTo(x - 3, -5); c.quadraticCurveTo(x - 3, -11, x, -14); c.quadraticCurveTo(x + 3, -11, x + 3, -5); c.lineTo(x + 3, 11); c.closePath(); c.fillStyle = '#fff3d6'; c.fill(); c.fillStyle = '#ffd23f'; c.fillRect(x - 3, 3, 6, 8); } c.restore(); };
+    press('shoot', '#e01e62', 37.5, shell(1.35)); press('shoot2', '#e01e62', 27.5, shell(1));
     const knob = (c1, x, y, k) => { disc(c, x, y, 24 * k); c.fillStyle = c1; c.fill(); c.strokeStyle = '#fff3d6'; c.lineWidth = 3; c.stroke(); };
     const stick = (id, st, icon) => {
       const h = input.homes[icon ? 'right' : 'left'], x = (st ? st.ox : h.x) / u, y = (st ? st.oy : h.y) / u, r = h.r / u, k = r * u / 58, draw = see => {
@@ -215,6 +223,17 @@ export class Renderer {
       part(id, (see, p) => { c.scale(1 / p.k, 1 / p.k); c.translate(-p.x, -p.y); draw(see); });
     };
     stick('move', edit ? null : input.left, 0); stick('fire', edit ? null : input.right, 1);
+  }
+
+  /** Editor: the scene goes dark behind a fine grid, with a line where the moved part is level with another one. */
+  paper(W, H, edit) {
+    const c = this.c; c.fillStyle = 'rgba(24,9,29,.62)'; c.fillRect(0, 0, W, H); c.lineWidth = 1; c.beginPath(); for (let x = W / 2 % 25; x < W; x += 25) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = H / 2 % 25; y < H; y += 25) { c.moveTo(0, y); c.lineTo(W, y); } c.strokeStyle = 'rgba(255,243,214,.09)'; c.stroke();
+    line(c, 'rgba(255,243,214,.22)', 1, W / 2, 0, W / 2, H); line(c, 'rgba(255,243,214,.22)', 1, 0, H / 2, W, H / 2); if (edit.gx != null) line(c, '#5dff7a', 1.4, edit.gx, 0, edit.gx, H); if (edit.gy != null) line(c, '#5dff7a', 1.4, 0, edit.gy, W, edit.gy);
+  }
+  /** Editor: the outline of a part; the chosen one has a corner to pull. */
+  outline(id, p, on, W, H) {
+    const c = this.c, w = p.w * p.k + 6, h = p.h * p.k + 6; if (PARTS[id].round && !on) disc(c, p.x, p.y, w / 2); else rr(c, p.x - w / 2, p.y - h / 2, w, h, 7); if (on) { c.fillStyle = 'rgba(255,210,63,.14)'; c.fill(); } c.lineWidth = on ? 2.4 : 1.2; c.strokeStyle = on ? '#ffd23f' : 'rgba(255,255,255,.5)'; c.stroke(); if (!on) return;
+    const [x, y] = corner(p, W, H), a = (x > p.x) === (y > p.y) ? Math.PI / 4 : -Math.PI / 4; disc(c, x, y, 10); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke(); c.save(); c.translate(x, y); c.rotate(a); line(c, INK, 2, -5, 0, 5, 0); line(c, INK, 2, -2.5, -2.5, -5, 0, -2.5, 2.5); line(c, INK, 2, 2.5, -2.5, 5, 0, 2.5, 2.5); c.restore();
   }
 
   /** The whole map in small, with everybody on it. */

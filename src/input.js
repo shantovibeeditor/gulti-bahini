@@ -1,9 +1,9 @@
-// Touch sticks, mouse and keyboard, all turned into one input: move, aim, fire, bomb.
-import { S, STICK } from './settings.js';
+// Touch sticks and buttons, mouse and keyboard, all turned into one input: move, aim, fire, bomb.
+import { S, STICK, on } from './settings.js';
 const REACH = 80 / STICK, keys = new Set(); // how far a thumb travels for full speed, in stick radii
 export class Input {
   constructor(cv, toStage) {
-    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false; this.fingers = new Set(); this.homes = null;
+    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false; this.fingers = new Set(); this.homes = null; this.held = {}; this.engine = false; this.rise = this.landed = 0;
     const o = { passive: false };
     cv.addEventListener('pointerdown', e => this.down(e), o); window.addEventListener('pointermove', e => this.move(e), o);
     for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, e => this.up(e), o);
@@ -13,11 +13,13 @@ export class Input {
   }
   /** New match: the host counts presses from zero again. */
   fresh() { this.reset(); this.bombs = this.swaps = 0; this.scope = false; }
-  reset() { keys.clear(); this.left = this.right = null; if (this.mouse) this.mouse.fire = false; }
+  reset() { keys.clear(); this.left = this.right = null; this.held = {}; this.engine = false; this.rise = 0; if (this.mouse) this.mouse.fire = false; }
   down(e) {
     if (!this.on) return; e.preventDefault();
     const [x, y, W] = this.toStage(e.clientX, e.clientY);
-    for (const b of this.buttons) if (Math.hypot(x - b.x, y - b.y) < b.r + 8) { b.tap(); return; }
+    let hit = null, best = 8; for (const b of this.buttons) { const d = Math.hypot(x - b.x, y - b.y) - b.r; if (d < best) { best = d; hit = b; } } // where buttons touch, the nearer one counts
+    if (hit?.key) { this.held[hit.key] = { id: e.pointerId, ox: x, oy: y, x, y, r: hit.r }; if (hit.key === 'fly') { this.engine = !this.engine; this.rise = S.tapfly ? 16 : 6; this.landed = 0; } return; }
+    if (hit) { hit.tap(); return; }
     if (e.pointerType === 'mouse') { this.touch = false; this.mouse = { x, y, fire: e.button === 0 }; if (e.button === 2) { this.scope = !this.scope; this.mouse.fire = false; } return; }
     this.touch = true; this.fingers.add(e.pointerId); const far = h => Math.hypot(x - h.x, y - h.y), h = this.homes, side = h ? far(h.left) <= far(h.right) ? 'left' : 'right' : x < W * .45 ? 'left' : 'right', home = h?.[side], old = this[side];
     if (old && this.fingers.has(old.id)) return; // a second finger or the palm on the same side must not take the stick away
@@ -26,10 +28,18 @@ export class Input {
   move(e) {
     if (!this.on) return; const [x, y] = this.toStage(e.clientX, e.clientY);
     if (e.pointerType === 'mouse') { this.mouse = { x, y, fire: this.mouse?.fire || false }; return; }
-    for (const s of [this.left, this.right]) if (s && s.id === e.pointerId) { s.x = x; s.y = y; const d = Math.hypot(x - s.ox, y - s.oy), max = s.r * 1.5; if (d > max && !s.still) { const k = (d - max) / d; s.ox += (x - s.ox) * k; s.oy += (y - s.oy) * k; } }
+    for (const s of [this.left, this.right, this.held.shoot, this.held.shoot2]) if (s && s.id === e.pointerId) { s.x = x; s.y = y; const d = Math.hypot(x - s.ox, y - s.oy), max = s.r * 1.5; if (d > max && !s.still) { const k = (d - max) / d; s.ox += (x - s.ox) * k; s.oy += (y - s.oy) * k; } }
   }
-  up(e) { this.fingers.delete(e.pointerId); if (e.pointerType === 'mouse') { if (this.mouse) this.mouse.fire = false; return; } if (this.left?.id === e.pointerId) this.left = null; if (this.right?.id === e.pointerId) this.right = null; }
-  /** me = where my character is on the stage, for mouse aiming. */
+  up(e) { this.fingers.delete(e.pointerId); for (const k in this.held) if (this.held[k].id === e.pointerId) delete this.held[k]; if (e.pointerType === 'mouse') { if (this.mouse) this.mouse.fire = false; return; } if (this.left?.id === e.pointerId) this.left = null; if (this.right?.id === e.pointerId) this.right = null; }
+  /** Up and down with the fly button on the screen. b: the stick, down is positive. */
+  climb(p, b) {
+    const idle = S.sfly ? b : Math.max(.3, b); // .3 lets the engine go
+    if (!S.tapfly) { if (!this.held.fly && this.rise <= 0) return idle; this.rise--; return b > 0 ? b * .93 - 1 : -1; } // held: up, and pulling the stick down slows that to hovering
+    if (!this.engine) return idle; if (this.rise > 0) { this.rise--; return -1; }
+    if (p?.ground && !p.jet) { if (++this.landed > 5) this.engine = false; return .3; } this.landed = 0; // back on the ground: the engine is off again
+    if (b > .55) return b; const my = b < 0 ? b * .92 - .08 : b * .4 - .08; return p && !p.jet ? Math.min(my, -.5) : my; // the stick steers, let go of it to hover
+  }
+  /** me = where my character is on the stage, for mouse aiming, with the character itself in me.p. */
   read(me) {
     let mx = 0, my = 0, fire = false;
     const k = (...n) => n.some(c => keys.has(c));
@@ -38,10 +48,12 @@ export class Input {
     if (this.left) { const L = this.left, [p, q] = v(L); L.a = L.a === undefined ? p : L.a + (p - L.a) * .4; L.b = L.b === undefined ? q : L.b + (q - L.b) * .3; const a = Math.abs(L.a) < .03 ? 0 : L.a, b = Math.abs(L.b) < .03 ? 0 : L.b; if (a || b) { // the trembling of a thumb is smoothed away, also when it crosses the middle
       mx = Math.sign(a) * Math.min(1, Math.abs(a) * 1.15) ** 1.3; my = b; } } // a small push walks slowly; the rules decide when a push up starts the engine
     else if (keys.size && my === 0) my = .3; // keyboard: letting go of W ends the flight
-    if (this.right) { const [a, b, m] = v(this.right); if (m > .2) { let d = Math.atan2(b, a) - this.aim; d = Math.atan2(Math.sin(d), Math.cos(d)); this.aim += d * Math.min(.4, (.03 + .1 * Math.min(1, (m - .2) / .6)) * S.aim); this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = this.firing ? m > .4 : m > .58 && Math.abs(d) < .7; this.hold = 18; } } // thumbs tremble most near the middle, so the aim follows slowly there; shots wait until the gun has come round, and once they flow a small slip of the thumb does not stop them
+    if (this.touch && on('fly') && !keys.size) my = this.climb(me?.p, my);
+    const { shoot, shoot2 } = this.held, aims = this.right || [shoot, shoot2].find(q => q && Math.hypot(q.x - q.ox, q.y - q.oy) > q.r * .5), dead = this.right ? S.dead : .3; // a finger that slides off a fire button aims with it
+    if (aims) { const [a, b, m] = v(aims); if (m > dead) { let d = Math.atan2(b, a) - this.aim; d = Math.atan2(Math.sin(d), Math.cos(d)); this.aim += d * Math.min(.4, (.03 + .1 * Math.min(1, (m - dead) / .6)) * (me?.scoped ? S.aimz : S.aim)); this.aim = Math.atan2(Math.sin(this.aim), Math.cos(this.aim)); fire = !!this.right && (!on('shoot') || S.sshot) && (this.firing ? m > S.pull * .69 : m > S.pull && Math.abs(d) < .7); this.hold = 18; } } // thumbs tremble most near the middle, so the aim follows slowly there; shots wait until the gun has come round, and once they flow a small slip of the thumb does not stop them
     else if (this.touch) { if (this.hold > 0) this.hold--; else if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
     else if (this.mouse && me) { this.aim = Math.atan2(this.mouse.y - me.y, this.mouse.x - me.x); fire = this.mouse.fire; }
-    this.firing = fire && !!this.right;
+    this.firing = fire && !!this.right; if (shoot || shoot2) { fire = true; this.hold = 18; }
     return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch && S.help, scope: this.scope, act: this.swaps & 255 };
   }
 }

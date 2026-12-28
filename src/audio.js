@@ -40,12 +40,13 @@ const FX = {
   get: () => { tone(620, 930, .09, .22, 'triangle'); tone(930, 1240, .12, .22, 'triangle', .07); },
   beep: () => tone(660, 660, .12, .25, 'square'), go: () => tone(990, 990, .35, .28, 'square'), tap: () => tone(480, 320, .05, .16, 'triangle'),
 };
-export function play(name, vol = 1) { if (ac && sound.on && vol > .03 && FX[name]) FX[name](vol); }
+const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'load', 'toss', 'boom']);
+export function play(name, vol = 1) { const k = GUNS.has(name) ? S.vgun : S.vfx; if (ac && sound.on && vol * k > .03 && FX[name]) { const all = out; if (k < 1) { out = ac.createGain(); out.gain.value = k; out.connect(all); } FX[name](vol); out = all; } }
 let jet;
 export function jetSound(on) {
   if (!ac) return;
   if (!jet) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(); jet = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = 1300; f.Q.value = .7; jet.gain.value = 0; s.connect(f); f.connect(jet); jet.connect(out); s.start(); }
-  jet.gain.setTargetAtTime(on ? .13 : 0, ac.currentTime, .05);
+  jet.gain.setTargetAtTime(on ? .13 * S.vjet : 0, ac.currentTime, .05);
 }
 // Dhol loop for the menu: low "dha", high "na".
 const BEAT = 'D..nN.D.D.nnN.N.';
@@ -53,8 +54,8 @@ export function dhol(on) {
   if (!on) { clearInterval(music); music = null; return; } if (music) return;
   let i = 0, next = 0;
   music = setInterval(() => {
-    if (!ac || ac.state !== 'running' || !sound.on) { next = 0; return; }
+    if (!ac || ac.state !== 'running' || !sound.on || !S.vmus) { next = 0; return; } const m = S.vmus;
     if (next < ac.currentTime) next = ac.currentTime + .05;
-    while (next < ac.currentTime + .25) { const c = BEAT[i++ % 16], at = next - ac.currentTime; if (c === 'D') { tone(130, 62, .26, .22, 'sine', at); hiss(300, 1, .05, .08, at); } else if (c !== '.') { tone(c === 'N' ? 420 : 350, 300, .08, c === 'N' ? .09 : .05, 'triangle', at); hiss(2200, 2, .04, c === 'N' ? .08 : .04, at); } next += .125; }
+    while (next < ac.currentTime + .25) { const c = BEAT[i++ % 16], at = next - ac.currentTime; if (c === 'D') { tone(130, 62, .26, .22 * m, 'sine', at); hiss(300, 1, .05, .08 * m, at); } else if (c !== '.') { tone(c === 'N' ? 420 : 350, 300, .08, (c === 'N' ? .09 : .05) * m, 'triangle', at); hiss(2200, 2, .04, (c === 'N' ? .08 : .04) * m, at); } next += .125; }
   }, 90);
 }
