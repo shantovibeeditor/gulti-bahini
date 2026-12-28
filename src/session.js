@@ -1,6 +1,6 @@
 // One play session. Demo: bots behind the menu. Host: runs the rules for everyone. Client: predicts itself, smooths the rest.
 import { VER } from './config.js';
-import { Sim, stepBody, HZ, DT, MAX_PLAYERS } from './sim.js';
+import { Sim, stepBody, swapGuns, aimShot, WEAPONS, HZ, DT, MAX_PLAYERS } from './sim.js';
 import { MAPS } from './maps.js';
 import { pack, unpack, packInputs, unpackInputs } from './pack.js';
 import { politeName } from './open.js';
@@ -26,7 +26,7 @@ export class Demo {
 }
 
 function simView(sim, me, k) {
-  return { map: sim.map, me, left: sim.left, count: 0, projs: sim.projs, items: sim.items, players: [...sim.players.values()].map(p => ({ ...p, x: p.px + (p.x - p.px) * k, y: p.py + (p.y - p.py) * k, shield: p.shield > 0 })) };
+  return { map: sim.map, me, left: sim.left, count: 0, projs: sim.projs.filter(q => !WEAPONS[q.k] || WEAPONS[q.k].boom).map(q => ({ ...q, x: q.px + (q.x - q.px) * k, y: q.py + (q.y - q.py) * k })), items: sim.items, players: [...sim.players.values()].map(p => ({ ...p, x: p.px + (p.x - p.px) * k, y: p.py + (p.y - p.py) * k, shield: p.shield > 0 })) };
 }
 
 export class Host {
@@ -95,7 +95,7 @@ export class Client {
     this.ui = ui; this.link = link; this.roster = new Map(); this.faces = new Map(); this.phase = 'wait'; this.fresh(); link.onData = d => this.data(d); link.onRaw = b => this.phase === 'play' && this.snap(unpack(b, this.ids)); link.onClose = () => this.lost(); this.own = me.face; this.shy = me.shy; link.send({ t: 'join', name: cleanName(me.name), char: me.char, v: VER });
     this.beat = setInterval(() => { if (performance.now() - link.last > (this.open ? 9000 : this.paused ? 90000 : 25000)) this.lost(); else link.send({ t: 'p' }); }, 2000);
   }
-  fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; }
+  fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; this.act = this.acked = 0; this.cd = 0; this.fired = []; this.swapped = []; }
   go() { this.link.send({ t: 'go' }); }
   lost() { if (this.dead) return; this.close(); this.ui.lost(); }
   data(d) {
@@ -110,17 +110,26 @@ export class Client {
     this.paused = false; this.count = 0; const now = performance.now() * .06, late = now - s.k; if (this.off === null || late < this.off) this.off = late; else this.off += (late - this.off) * .01; this.jit = Math.max(this.jit * .985, late - this.off);
     if (s.e?.length) this.queue.push({ k: s.k, e: s.e });
     const last = this.snaps[this.snaps.length - 1]; if (last && s.k <= last.k) return;
-    const P = new Map(); for (const a of s.p) { const f = a[11]; P.set(a[0], { id: a[0], x: a[1] / 10, y: a[2] / 10, vx: a[3], vy: a[4], aim: a[5] / 100, hp: a[6], gun: a[7], alt: a[15] || null, bombs: a[8], score: a[9], falls: a[10], ground: !!(f & 1), jet: !!(f & 2), held: !!(f & 8), shield: !!(f & 16), dead: a[12] / 10, ack: a[13], boost: a[14] }); }
+    const P = new Map(); for (const a of s.p) { const f = a[11]; P.set(a[0], { id: a[0], x: a[1] / 10, y: a[2] / 10, vx: a[3], vy: a[4], aim: a[5] / 100, hp: a[6], gun: a[7], alt: a[15] || null, bombs: a[8], score: a[9], falls: a[10], ground: !!(f & 1), jet: !!(f & 2), shield: !!(f & 16), dead: a[12] / 10, ack: a[13], boost: a[14] }); }
     this.snaps.push({ k: s.k, l: s.l, p: P, q: new Map(s.q.map(q => [q[0], q])), i: s.i }); if (this.snaps.length > 24) this.snaps.shift();
-    const m = P.get(this.meId); if (!m) return; const old = this.self; this.pend = this.pend.filter(i => i.seq > m.ack); const me = { ...m }; if (!me.dead) for (const i of this.pend) stepBody(me, i, this.map);
+    const m = P.get(this.meId); if (!m) return; const old = this.self; this.pend = this.pend.filter(i => i.seq > m.ack || (this.acked = i.act, false)); const me = { ...m }; if (!me.dead) { let act = this.acked; for (const i of this.pend) { if (i.act !== act) swapGuns(me); act = i.act; stepBody(me, i, this.map); } }
     if (old && !old.dead && !me.dead) { this.ex += old.x - me.x; this.ey += old.y - me.y; if (Math.hypot(this.ex, this.ey) > 130) this.ex = this.ey = 0; } else this.ex = this.ey = 0; if (old && this.was) { this.was.x += me.x - old.x; this.was.y += me.y - old.y; } this.self = me;
   }
+  /** My own shots and gun swaps show at once; the host still decides what they hit. */
+  trigger(i, due) {
+    const p = this.self, now = performance.now(); if (p.dead) { this.act = i.act; this.cd = .2; return; }
+    if (i.act !== this.act) { this.act = i.act; if (swapGuns(p)) { this.cd = Math.max(this.cd, .28); this.swapped.push(now); due.push(['load', this.meId]); } }
+    this.cd = Math.max(i.fire ? -DT : 0, this.cd - DT); if (!i.fire || this.cd > 0) return; const last = this.snaps[this.snaps.length - 1], [x, y, a, calm] = aimShot(this.map, last ? last.p.values() : [], { ...p, id: this.meId }, i);
+    this.cd += WEAPONS[p.gun].rate; this.fired.push(now); due.push(['shot', this.meId, p.gun, x + this.ex, y + this.ey, a * 1000, this.seq & 127 | (calm ? 128 : 0)]);
+  }
+  /** The host's word about something this phone has already shown. */
+  shown(e) { const L = e[1] !== this.meId ? null : e[0] === 'shot' ? this.fired : e[0] === 'load' ? this.swapped : null; if (!L) return false; while (L.length && performance.now() - L[0] > 2000) L.shift(); return L.shift() !== undefined; }
   frame(dt, input, onEvents, at) {
-    const base = { map: this.map, me: this.meId, left: 0, count: 0, projs: [], items: [], players: [] }; if (this.count > 0) this.count = Math.max(.001, this.count - dt);
+    const due = [], base = { map: this.map, me: this.meId, left: 0, count: 0, projs: [], items: [], players: [] }; if (this.count > 0) this.count = Math.max(.001, this.count - dt);
     if (!this.snaps.length) { base.count = this.count; base.left = 0; return base; }
     // own movement, one input per tick
     this.acc = Math.min(this.acc + dt, .15); const every = this.link.raw ? 6 : 2;
-    while (this.acc >= DT) { this.acc -= DT; if (!this.self) continue; const i = input.read(at(this.self)); i.seq = ++this.seq; this.was = { x: this.self.x, y: this.self.y }; if (!this.self.dead) stepBody(this.self, i, this.map); this.self.aim = i.aim; this.pend.push(i); if (this.pend.length > 120) this.pend.shift(); this.out.push([i.seq, Math.round(i.mx * 100), Math.round(i.my * 100), Math.round(i.aim * 1000), i.fire ? 1 : 0, i.bomb, i.assist ? 1 : 0, i.scope ? 1 : 0, i.act]); if (this.out.length >= every) { this.link.raw ? this.link.raw(packInputs(this.out)) : this.link.send({ t: 'i', a: this.out }); this.out = []; } }
+    while (this.acc >= DT) { this.acc -= DT; if (!this.self) continue; const i = input.read(at(this.self)); i.seq = ++this.seq; this.was = { x: this.self.x, y: this.self.y }; if (!this.self.dead) stepBody(this.self, i, this.map); this.self.aim = i.aim; this.trigger(i, due); this.pend.push(i); if (this.pend.length > 120) this.pend.shift(); this.out.push([i.seq, Math.round(i.mx * 100), Math.round(i.my * 100), Math.round(i.aim * 1000), i.fire ? 1 : 0, i.bomb, i.assist ? 1 : 0, i.scope ? 1 : 0, i.act]); if (this.out.length >= every) { this.link.raw ? this.link.raw(packInputs(this.out)) : this.link.send({ t: 'i', a: this.out }); this.out = []; } }
     const fade = Math.exp(-dt * 12); this.ex *= fade; this.ey *= fade;
     // everyone else: shown a little in the past, between two known states
     const S = this.snaps, lag = (this.link.raw ? 9 : 4) + Math.min(this.jit, 24), want = performance.now() * .06 - this.off - lag; if (this.rt === null || Math.abs(want - this.rt) > 40) this.rt = want; else this.rt += dt * HZ + (want - this.rt - dt * HZ) * .08;
@@ -128,7 +137,7 @@ export class Client {
     base.left = b.l; base.items = b.i.map((g, n) => ({ n, k: g || null, x: this.map.items[n][0], y: this.map.items[n][1] }));
     for (const [id, p] of b.p) { const w = this.roster.get(id) || { name: '', char: 0 }; if (id === this.meId && this.self) { const s = this.self, o = this.was || s, t = this.acc / DT; base.players.push({ ...p, ...w, x: o.x + (s.x - o.x) * t + this.ex, y: o.y + (s.y - o.y) * t + this.ey, vx: s.vx, vy: s.vy, aim: s.aim, ground: s.ground, jet: s.jet && !s.dead, dead: s.dead, hp: s.hp, gun: s.gun, alt: s.alt, bombs: s.bombs }); continue; } const o = a.p.get(id), jump = !o || Math.hypot(o.x - p.x, o.y - p.y) > 160 || o.dead; const turn = o ? Math.atan2(Math.sin(p.aim - o.aim), Math.cos(p.aim - o.aim)) : 0; base.players.push({ ...p, ...w, x: jump ? p.x : mix(o.x, p.x), y: jump ? p.y : mix(o.y, p.y), aim: o ? o.aim + turn * Math.min(1, k) : p.aim }); }
     const left = (b.k - this.rt) / HZ; for (const [id, q] of b.q) { const o = a.q.get(id); if (o && k <= 1) base.projs.push({ id, k: q[1], x: mix(o[2], q[2]), y: mix(o[3], q[3]), vx: q[4], vy: q[5] }); else if (left < .06) base.projs.push({ id, k: q[1], x: q[2] - q[4] * left, y: q[3] - q[5] * left, vx: q[4], vy: q[5] }); }
-    const due = []; this.queue = this.queue.filter(e => e.k <= this.rt ? (due.push(...e.e), false) : true); if (due.length) onEvents(due, base);
+    this.queue = this.queue.filter(e => e.k <= this.rt ? (due.push(...e.e.filter(x => !this.shown(x))), false) : true); if (due.length) onEvents(due, base);
     if (this.paused) base.note = 'হোস্ট একটু বাইরে গেছেন, অপেক্ষা করুন'; else if (performance.now() - this.link.last > 1500) base.note = 'নেট স্লো, আবার চেষ্টা হচ্ছে'; return base;
   }
   faceOf(id) { return faceOf(this, id); }

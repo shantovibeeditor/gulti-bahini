@@ -1,11 +1,13 @@
 // All sounds are synthesised, so the game ships no audio files.
 let ac, out, noise, music = null;
-export const sound = { on: localStorage.getItem('gb.sound') !== '0' };
-export function setSound(on) { sound.on = on; localStorage.setItem('gb.sound', on ? '1' : '0'); if (out) out.gain.value = on ? .55 : 0; }
+import { S } from './settings.js';
+export const sound = { on: S.vol > 0 };
+/** After the loudness in the settings has changed. */
+export function setSound() { sound.on = S.vol > 0; if (out) out.gain.value = .55 * S.vol; }
 export function unlock() {
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = sound.on ? .55 : 0; out.connect(comp); comp.connect(ac.destination);
+    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = .55 * S.vol; out.connect(comp); comp.connect(ac.destination);
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state !== 'running') ac.resume().catch(() => {});

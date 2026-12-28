@@ -4,15 +4,17 @@ import { think } from './bots.js';
 
 export const HZ = 60, DT = 1 / HZ, HW = 15, HH = 26, MAX_PLAYERS = 8;
 export const RUN = 120;
-const GRAV = 700, JET = 1400, UP_MAX = 190, FALL_MAX = 320, HOP = 190, STEP_UP = 34; // everything is slow on purpose, and flying never runs out
+const GRAV = 700, UP_MAX = 190, FALL_MAX = 320, HOP = 190, STEP_UP = 34; // everything is slow on purpose, and flying never runs out
+/** Flying: the engine starts with a clear push up and then stays on until the stick points down or is let go, so a trembling thumb never cuts it. */
+const LIFT = -.4, LIFT_AIR = -.22, CUT = .2, THRUST = 1100, SOFT = 7, SINK = 22;
 const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
 // Guns never run dry and never reload; rate: seconds between shots, zoom: how much more the scope shows, tip: hand to muzzle
 export const WEAPONS = {
-  pistol:  { rate: .21, dmg: 15, speed: 1500, grav: 0, r: 4, spread: .014, life: .62, knock: 60, tip: 24, zoom: 1.2 },
-  smg:     { rate: .078, dmg: 7, speed: 1550, grav: 0, r: 4, spread: .055, life: .5, knock: 32, tip: 28, zoom: 1.2 },
-  ak:      { rate: .12, dmg: 13, speed: 1750, grav: 0, r: 4, spread: .028, life: .65, knock: 60, tip: 38, zoom: 1.45 },
-  shotgun: { rate: .95, dmg: 9, pellets: 8, speed: 1400, grav: 0, r: 4, spread: .12, life: .3, knock: 75, tip: 37, zoom: 1 },
+  pistol:  { rate: .21, dmg: 15, speed: 1200, grav: 0, r: 4, spread: .014, life: .78, knock: 60, tip: 24, zoom: 1.2 },
+  smg:     { rate: .078, dmg: 7, speed: 1250, grav: 0, r: 4, spread: .045, life: .62, knock: 32, tip: 28, zoom: 1.2 },
+  ak:      { rate: .12, dmg: 13, speed: 1400, grav: 0, r: 4, spread: .024, life: .81, knock: 60, tip: 38, zoom: 1.45 },
+  shotgun: { rate: .95, dmg: 9, pellets: 8, speed: 1200, grav: 0, r: 4, spread: .12, life: .35, knock: 75, tip: 37, zoom: 1 },
   sniper:  { rate: 1.5, dmg: 72, speed: 2500, grav: 0, r: 5, spread: .05, steady: 0, life: .9, knock: 230, tip: 46, zoom: 2 },
   rocket:  { rate: 1.6, dmg: 40, speed: 430, grav: 0, accel: 900, r: 9, spread: 0, life: 2.4, boom: { r: 125, dmg: 66 }, knock: 200, tip: 42, zoom: 1.35 },
 };
@@ -29,12 +31,13 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 export function stepBody(p, i, map) {
   const acc = (p.ground ? 800 : 480) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
   p.vx += clamp(i.mx * RUN - p.vx, -acc, acc);
-  const up = i.my < -.3;
-  if (up && p.ground && !p.held) p.vy = -HOP;
-  p.held = up;
-  p.jet = up;
-  if (up) p.vy -= JET * clamp(-i.my * 1.25, .6, 1) * DT;
-  p.vy = clamp(p.vy + GRAV * DT, -UP_MAX - Math.max(0, p.boost || 0), FALL_MAX);
+  p.jet = p.ground ? i.my < LIFT : p.jet ? (i.mx !== 0 || i.my !== 0) && i.my < CUT : i.my < LIFT_AIR;
+  if (p.jet) {
+    if (p.ground) p.vy = -HOP;
+    const k = clamp(-i.my * 1.35, 0, 1), want = SINK - (UP_MAX + SINK) * k; // how far up the thumb is, is how fast you climb; sideways glides almost level
+    p.vy += clamp((want - p.vy) * SOFT, -THRUST, THRUST) * DT; // the closer to the wanted speed, the gentler
+  } else p.vy += GRAV * DT;
+  p.vy = clamp(p.vy, -UP_MAX - Math.max(0, p.boost || 0), FALL_MAX);
   p.boost = Math.max(0, (p.boost || 0) - 900 * DT);
   let kx = 1, ky = 1;
   for (const w of map.water) if (hits(p.x, p.y + 8, HW, HH - 8, w)) { kx = .6; ky = p.vy > 0 ? .4 : .85; }
@@ -43,7 +46,7 @@ export function stepBody(p, i, map) {
   for (const s of map.solids) {
     if (s.one || !hits(nx, p.y, HW, HH, s)) continue;
     const lift = p.y + HH - s.y;
-    if (p.ground && lift > 0 && lift <= STEP_UP && !blocked(map, nx, s.y - HH - .01)) { p.y = s.y - HH - .01; continue; }
+    if (lift > 0 && lift <= (p.ground ? STEP_UP : p.jet ? 12 : 0) && !blocked(map, nx, s.y - HH - .01)) { p.y = s.y - HH - .01; continue; }
     nx = p.vx > 0 ? s.x - HW - .01 : s.x + s.w + HW + .01;
     p.vx = 0;
   }
@@ -59,18 +62,22 @@ export function stepBody(p, i, map) {
       ny = s.y - HH; p.vy = 0; p.ground = true;
     } else if (hits(p.x, ny, HW, HH, s)) {
       if (p.vy >= 0 && feet <= s.y + 6) { ny = s.y - HH - .01; p.ground = true; }
-      else if (p.vy < 0) ny = s.y + s.h + HH + .01;
-      else continue;
+      else if (p.vy < 0) {
+        ny = s.y + s.h + HH + .01;
+        const left = p.x + HW - s.x, right = s.x + s.w - p.x + HW, side = left < right ? -1 : 1, over = Math.min(left, right); // only a shoulder caught the edge: slip past it instead of stopping
+        if (over < 14) { const to = p.x + side * Math.min(over + .02, 2.5); if (to > HW && to < map.w - HW && !blocked(map, to, ny)) { p.x = to; continue; } }
+      } else continue;
       p.vy = 0;
     }
   }
   p.y = ny;
 }
 
-/** True when nothing solid sits between two points. */
+const holds = (s, x, y) => x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h;
+/** True when nothing solid sits between two points. Thin floors count too, unless one of the points is inside (somebody climbing through). */
 export function sees(map, x1, y1, x2, y2) {
   for (const s of map.solids) {
-    if (s.one) continue;
+    if (s.one && (holds(s, x1, y1) || holds(s, x2, y2))) continue;
     let t0 = 0, t1 = 1;
     const dx = x2 - x1, dy = y2 - y1;
     let miss = false;
@@ -84,9 +91,54 @@ export function sees(map, x1, y1, x2, y2) {
   return true;
 }
 
+/** How far a bullet gets from here before it meets something solid, at most `far`. */
+export function reach(map, x, y, a, far) {
+  const c = Math.cos(a), n = Math.sin(a);
+  let best = far;
+  for (const s of map.solids) {
+    if (holds(s, x, y)) continue;
+    let t0 = 0, t1 = best;
+    for (const [o, d, lo, hi] of [[x, c, s.x, s.x + s.w], [y, n, s.y, s.y + s.h]]) {
+      if (Math.abs(d) < 1e-9) { if (o <= lo || o >= hi) t1 = -1; continue; }
+      const p = (lo - o) / d, q = (hi - o) / d;
+      t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q));
+    }
+    if (t0 < t1) best = t0;
+  }
+  return best;
+}
+const luck = n => { let h = Math.imul(n + 1, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+/** Direction and speed of every bullet of one shot. The same seed gives the same bullets on every phone, so each phone can draw them itself. */
+export function bulletsOf(gun, a, seed, calm) {
+  const w = WEAPONS[gun], loose = w.spread * (calm && w.zoom > 1 ? w.steady ?? .45 : 1), n = seed & 127, out = [];
+  for (let i = 0; i < (w.pellets || 1); i++) out.push([a + (luck(n * 16 + i) - .5) * 2 * loose, w.speed * (w.pellets ? .88 + luck(n * 16 + i + 5000) * .24 : 1)]);
+  return out;
+}
+
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 export const idle = () => ({ mx: 0, my: 0, aim: 0, fire: false, bomb: 0, assist: false, scope: false, act: 0 });
 const R = Math.round;
+export function swapGuns(p) { if (!p.alt) return false; [p.gun, p.alt] = [p.alt, p.gun]; p.cd = Math.max(p.cd || 0, .28); return true; }
+
+function muzzle(map, p, a, tip = 26) {
+  const x = p.x + Math.cos(a) * tip, y = p.y + GUN_Y + Math.sin(a) * tip;
+  return sees(map, p.x, p.y + GUN_Y, x, y) ? [x, y] : [p.x, p.y + GUN_Y];
+}
+/** Thumb aiming is rough, so pull the shot most of the way to an enemy that is nearly lined up. */
+function assist(map, players, p, w, a) {
+  let best = .17, to = a;
+  for (const o of players) {
+    if (o.id === p.id || o.dead) continue;
+    const d = Math.hypot(o.x - p.x, o.y - p.y);
+    if (d > Math.min(1100, w.speed * w.life)) continue;
+    const t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .7 - p.y - GUN_Y, o.x + o.vx * t * .95 - p.x);
+    const diff = Math.abs(angDiff(g, a));
+    if (diff < best && sees(map, p.x, p.y + GUN_Y, o.x, o.y)) { best = diff; to = g; }
+  }
+  return angDiff(a + angDiff(to, a) * .7, 0);
+}
+/** Where a shot starts and where it goes: [x, y, angle, through the scope]. */
+export function aimShot(map, players, p, i) { const w = WEAPONS[p.gun], a = Math.round((i.assist ? assist(map, players, p, w, i.aim) : angDiff(i.aim, 0)) * 1000) / 1000; return [...muzzle(map, p, a, w.tip), a, !!i.scope && w.zoom > 1]; }
 
 export class Sim {
   constructor({ map = 'chhad', seconds = 180, level = 1 } = {}) {
@@ -100,7 +152,7 @@ export class Sim {
 
   addPlayer({ id, name, char, bot = false, remote = false }) {
     const p = {
-      id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, held: false, jet: false, boost: 0,
+      id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, jet: false, boost: 0,
       hp: 100, gun: 'pistol', alt: null, bombs: 2, cd: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
       aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0,
     };
@@ -120,7 +172,7 @@ export class Sim {
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, hp: 100, boost: 0, gun: 'pistol', alt: null, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: 100, boost: 0, gun: 'pistol', alt: null, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
@@ -175,7 +227,7 @@ export class Sim {
     }
     p.aim = p.in.aim;
     p.shield = Math.max(0, p.shield - DT);
-    p.cd = Math.max(0, p.cd - DT);
+    p.cd = Math.max(p.in.fire ? -DT : 0, p.cd - DT);
     p.calm += DT;
     if (p.calm > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 7 * DT);
     if (p.in.act !== p.actSeen) { p.actSeen = p.in.act; this.swap(p); }
@@ -184,44 +236,22 @@ export class Sim {
   }
 
   /** `act` counts the presses of the swap button. */
-  swap(p) { if (!p.alt) return; [p.gun, p.alt] = [p.alt, p.gun]; p.cd = Math.max(p.cd, .28); this.events.push(['load', p.id]); }
-
-  muzzle(p, a, tip = 26) {
-    const x = p.x + Math.cos(a) * tip, y = p.y + GUN_Y + Math.sin(a) * tip;
-    return sees(this.map, p.x, p.y + GUN_Y, x, y) ? [x, y] : [p.x, p.y + GUN_Y];
-  }
+  swap(p) { if (swapGuns(p)) this.events.push(['load', p.id]); }
 
   shoot(p) {
-    const w = WEAPONS[p.gun], loose = w.spread * (p.in.scope && w.zoom > 1 ? w.steady ?? .45 : 1);
-    let a = p.aim;
-    if (p.in.assist) a = this.assist(p, w, a);
-    const [x, y] = this.muzzle(p, a, w.tip);
-    for (let i = 0; i < (w.pellets || 1); i++) {
-      const b = a + (Math.random() - .5) * 2 * loose, v = w.speed * (w.pellets ? .88 + Math.random() * .24 : 1);
-      this.projs.push({ id: this.nextId++, k: p.gun, by: p.id, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: w.life });
-    }
-    this.events.push(['shot', p.id, p.gun, R(x), R(y), R(a * 100)]);
-    p.cd = w.rate; p.shield = 0;
+    const w = WEAPONS[p.gun], [x, y, a, calm] = aimShot(this.map, this.players.values(), p, p.in), seed = this.nextId & 127;
+    for (const [b, v] of bulletsOf(p.gun, a, seed, calm)) this.launch({ id: this.nextId++, k: p.gun, by: p.id, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: w.life });
+    this.events.push(['shot', p.id, p.gun, R(x), R(y), R(a * 1000), seed | (calm ? 128 : 0)]);
+    p.cd += w.rate; p.shield = 0; // += keeps the rhythm even when the rate is not a whole number of ticks
   }
 
-  /** Thumb aiming is rough, so pull the shot most of the way to an enemy that is nearly lined up. */
-  assist(p, w, a) {
-    let best = .17, to = a;
-    for (const o of this.players.values()) {
-      if (o === p || o.dead) continue;
-      const d = Math.hypot(o.x - p.x, o.y - p.y);
-      if (d > Math.min(1100, w.speed * w.life)) continue;
-      const t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .6 - p.y, o.x + o.vx * t * .8 - p.x);
-      const diff = Math.abs(angDiff(g, a));
-      if (diff < best && sees(this.map, p.x, p.y, o.x, o.y)) { best = diff; to = g; }
-    }
-    return a + angDiff(to, a) * .7;
-  }
+  /** A shot fired by somebody who is just climbing through a thin floor gets out of it first. */
+  launch(q) { q.px = q.x; q.py = q.y; q.in = this.map.solids.find(s => s.one && holds(s, q.x, q.y)); this.projs.push(q); }
 
   toss(p) {
-    const a = p.aim, [x, y] = this.muzzle(p, a);
+    const a = p.aim, [x, y] = muzzle(this.map, p, a);
     p.bombs--; p.shield = 0;
-    this.projs.push({ id: this.nextId++, k: 'grenade', by: p.id, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE });
+    this.launch({ id: this.nextId++, k: 'grenade', by: p.id, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE });
     this.events.push(['toss', p.id]);
   }
 
@@ -233,7 +263,7 @@ export class Sim {
 
   stepProj(q) {
     const w = q.k === 'grenade' ? BOMB : WEAPONS[q.k];
-    q.life -= DT;
+    q.life -= DT; q.px = q.x; q.py = q.y;
     if (q.life <= 0) { this.pop(q, w); return false; }
     q.vy += w.grav * DT;
     if (w.accel) { const s = Math.hypot(q.vx, q.vy), n = Math.min(980, s + w.accel * DT) / s; q.vx *= n; q.vy *= n; }
@@ -242,12 +272,14 @@ export class Sim {
       for (const ax of ['x', 'y']) {
         const v = ax === 'x' ? 'vx' : 'vy';
         q[ax] += q[v] * h;
-        const s = this.map.solids.find(s => !s.one && hits(q.x, q.y, w.r * .6, w.r * .6, s));
+        const s = this.map.solids.find(s => s !== q.in && hits(q.x, q.y, w.r * .6, w.r * .6, s));
         if (!s) continue;
+        q[ax] -= q[v] * h; // back out of the wall, so a blast belongs to the side it was shot from
         if (q.k !== 'grenade') { this.pop(q, w); return false; }
-        q[ax] -= q[v] * h; q[v] *= -.45;
+        q[v] *= -.45;
         if (ax === 'y') q.vx *= .75;
       }
+      if (q.in && !hits(q.x, q.y, w.r, w.r, q.in)) q.in = null;
       if (q.x < 0 || q.x > this.map.w || q.y < -500 || q.y > this.map.h) return false;
       for (const o of this.players.values()) {
         if (o.dead || o.id === q.by) continue;
@@ -265,12 +297,12 @@ export class Sim {
   }
 
   pop(q, w, direct) {
-    if (!w.boom) { this.events.push(['pop', q.k, R(q.x), R(q.y)]); return; }
+    if (!w.boom) return; // every phone draws bullets and their sparks itself, from the shot
     this.events.push(['boom', q.k, R(q.x), R(q.y)]);
     for (const o of this.players.values()) {
       if (o.dead) continue;
       const dx = o.x - q.x, dy = o.y - q.y, d = Math.hypot(dx, dy);
-      if (d > w.boom.r + 14 || (d > 40 && !sees(this.map, q.x, q.y - 6, o.x, o.y))) continue;
+      if (d > w.boom.r + 14 || (o !== direct && !sees(this.map, q.x, q.y, o.x, o.y) && !sees(this.map, q.x, q.y, o.x, o.y - 28))) continue;
       const f = 1 - .65 * clamp(d / w.boom.r, 0, 1), self = o.id === q.by ? .4 : 1;
       const push = 520 * f;
       this.hurt(o, w.boom.dmg * f * self * (o === direct ? .5 : 1), q.by, q.k, dx / (d || 1) * push, dy / (d || 1) * push - 180 * f);
@@ -312,8 +344,8 @@ export class Sim {
     return {
       t: 's', k: this.tick, l: this.left,
       p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), R(p.hp), p.gun, p.bombs, p.score, p.falls,
-        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.held ? 8 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0]),
-      q: this.projs.map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
+        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0]),
+      q: this.projs.filter(q => q.k === 'rocket' || q.k === 'grenade').map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),
       e: events,
     };

@@ -115,9 +115,15 @@ export function item(c, k, t) {
 export function proj(c, k, vx, vy, t, id) {
   if (k === 'grenade' || (k === 'rocket' && !people())) return people() ? (c.rotate(t * 9), boma(c, t)) : drawProj(c, k, vx, vy, t, id);
   if (k === 'rocket') { c.rotate(Math.atan2(vy, vx)); c.save(); c.globalCompositeOperation = 'lighter'; const L = 24 + Math.random() * 16, g = c.createLinearGradient(-12, 0, -12 - L, 0); g.addColorStop(0, 'rgba(255,240,190,.95)'); g.addColorStop(.4, 'rgba(255,150,40,.7)'); g.addColorStop(1, 'rgba(255,80,10,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(-12, -3); c.lineTo(-12 - L, 0); c.lineTo(-12, 3); c.fill(); c.restore(); prop(c, 0, 1); return; }
-  // bullets: a short bright streak
-  const v = Math.hypot(vx, vy) || 1, L = k === 'sniper' ? 95 : k === 'shotgun' ? 20 : k === 'pistol' ? 26 : 38, x = -vx / v * L, y = -vy / v * L, w = k === 'sniper' ? 2.6 : k === 'shotgun' ? 1.7 : 2; c.lineCap = 'round'; c.globalCompositeOperation = 'lighter';
-  for (const [q, lw, col] of [[1, w * 2.2, 'rgba(255,150,40,.28)'], [.75, w * 1.1, 'rgba(255,205,110,.75)'], [.35, w * .8, '#fff8e0']]) { c.beginPath(); c.moveTo(0, 0); c.lineTo(x * q, y * q); c.lineWidth = lw; c.strokeStyle = col; c.stroke(); } c.globalCompositeOperation = 'source-over';
+}
+/** Bullets: a bright head with a tail that fades out behind it, painted once and then only stretched. Drawn from 0,0 (the head) towards the left. */
+const FAT = { pistol: 7, smg: 5.6, ak: 7.6, shotgun: 5.4, sniper: 9 }; let streak = null;
+export function bullet(c, k, len) {
+  if (!streak) {
+    streak = document.createElement('canvas'); streak.width = 256; streak.height = 32; const q = streak.getContext('2d');
+    for (const [h, col, from] of [[13, '255,120,20', 0], [7.5, '255,176,40', 60], [3.6, '255,250,214', 130]]) { const g = q.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(Math.max(.01, from / 256), `rgba(${col},0)`); g.addColorStop(1, `rgba(${col},${h > 10 ? .5 : 1})`); q.fillStyle = g; q.beginPath(); q.moveTo(0, 16); q.lineTo(244, 16 - h / 1.15); q.quadraticCurveTo(256, 16 - h / 1.3, 256, 16); q.quadraticCurveTo(256, 16 + h / 1.3, 244, 16 + h / 1.15); q.closePath(); q.fill(); }
+  }
+  const h = FAT[k] || 6; c.drawImage(streak, -len, -h / 2, len + 3, h);
 }
 // ---------- smoke and fire ----------
 const softs = new Map();

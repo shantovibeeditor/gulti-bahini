@@ -1,7 +1,7 @@
 // Squeezes a snapshot into a small byte string for the backup relay, which slows down when it gets too much data.
 // unpack() returns the same shape Sim.snapshot() makes, slightly rounded.
 const GUNS = ['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'grenade', 'cha'];
-const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss', 'load']); // sparks and splats are cosmetic, so they stay home
+const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss', 'load']);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 class W {
@@ -24,9 +24,9 @@ export function pack(s, ids) {
   w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u8(GUNS.indexOf(p[7]) | Math.min(p[8], 15) << 4).u8(p[9]).u8(p[10]).u8(p[11]).u8(p[12]).u24(p[13]).u8(p[14] / 4).u8(p[15] ? GUNS.indexOf(p[15]) + 1 : 0); }
   const q = s.q.slice(0, 30); w.u8(q.length); for (const a of q) w.u16(a[0] & 65535).u8(GUNS.indexOf(a[1])).u16(a[2]).i16(a[3]).i8(a[4] / 20).i8(a[5] / 20);
   w.u8(s.i.length); for (let i = 0; i < s.i.length; i += 2) w.u8((s.i[i] ? GUNS.indexOf(s.i[i]) + 1 : 0) | (s.i[i + 1] ? GUNS.indexOf(s.i[i + 1]) + 1 : 0) << 4);
-  const e = s.e.filter(x => KEEP.has(x[0])).slice(-24); w.u8(e.length);
+  const e = s.e.filter(x => KEEP.has(x[0])).slice(-40); w.u8(e.length);
   for (const x of e) {
-    if (x[0] === 'shot') w.u8(0).u8(at(x[1])).u8(GUNS.indexOf(x[2])).u16(x[3]).i16(x[4]).u8(turn(x[5]));
+    if (x[0] === 'shot') w.u8(0).u8(at(x[1])).u8(GUNS.indexOf(x[2])).u16(x[3]).i16(x[4]).i16(x[5]).u8(x[6]);
     else if (x[0] === 'boom') w.u8(1).u8(GUNS.indexOf(x[1])).u16(x[2]).i16(x[3]);
     else if (x[0] === 'ko') w.u8(2).u8(at(x[1])).u8(at(x[2])).u8(GUNS.indexOf(x[3]) | (x[8] ? 128 : 0)).u16(x[4]).i16(x[5]).i8(x[6] / 8).i8(x[7] / 8);
     else if (x[0] === 'hit') w.u8(3).u8(at(x[1])).u8(at(x[2])).u8(Math.min(127, x[3]) | (x[6] ? 128 : 0)).u16(x[4]).i16(x[5]);
@@ -42,7 +42,7 @@ export function unpack(b, ids) {
   for (let n = r.u8(); n--;) s.q.push([r.u16(), GUNS[r.u8()], r.u16(), r.i16(), r.i8() * 20, r.i8() * 20]);
   const m = r.u8(); for (let i = 0; i < m; i += 2) { const v = r.u8(); s.i.push(v & 15 ? GUNS[(v & 15) - 1] : 0, v >> 4 ? GUNS[(v >> 4) - 1] : 0); } s.i.length = m;
   for (let n = r.u8(); n--;) switch (r.u8()) {
-    case 0: s.e.push(['shot', id(), GUNS[r.u8()], r.u16(), r.i16(), unturn(r.u8())]); break;
+    case 0: s.e.push(['shot', id(), GUNS[r.u8()], r.u16(), r.i16(), r.i16(), r.u8()]); break;
     case 1: s.e.push(['boom', GUNS[r.u8()], r.u16(), r.i16()]); break;
     case 2: { const a = id(), b = id(), g = r.u8(); s.e.push(['ko', a, b, GUNS[g & 127], r.u16(), r.i16(), r.i8() * 8, r.i8() * 8, g >> 7]); break; }
     case 3: { const a = id(), b = id(), d = r.u8(); s.e.push(['hit', a, b, d & 127, r.u16(), r.i16(), d >> 7]); break; }

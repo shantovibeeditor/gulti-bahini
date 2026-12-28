@@ -94,6 +94,7 @@ export function think(p, sim) {
     const rise = dy < -14 || (dy < 12 && p.vy > 60 && !p.ground);
     if (rise) out.my = -1;
     else if (dy > 30 && Math.abs(dx) < 30) out.my = 1;
+    else if (!p.ground) out.my = dy > 26 ? .3 : clamp(dy / 50 - .1, -1, 0); // let go to fall, otherwise glide along
   }
 
   if (foe) {

@@ -1,5 +1,5 @@
 // Headless rule checks: plays full bot matches on both maps and looks for broken states.
-import { Sim, blocked, stepBody, idle, HH, HW, RUN, WEAPONS } from '../src/sim.js';
+import { Sim, blocked, stepBody, idle, HH, HW, RUN, WEAPONS, bulletsOf, reach } from '../src/sim.js';
 import { MAPS } from '../src/maps.js';
 import { findPath } from '../src/bots.js';
 let bad = 0;
@@ -59,4 +59,23 @@ for (const map of Object.keys(MAPS).filter(m => !only || m === only)) for (const
   run(.1, { act: 1 }); ok(p.gun === 'pistol' && p.alt === 'smg', 'swap to pistol'); run(.1, { act: 2 }); ok(p.gun === 'smg', 'swap back'); run(.1, { act: 3 });
   Object.assign(p, { cd: 0, x: 500, y: 1174 }); e = run(.2, { fire: true, act: 3 }); ok(e.some(x => x[0] === 'hit' && !x[6]), 'level shot hits the body'); Object.assign(p, { cd: 0, y: 1174 }); s.projs.length = 0; e = run(.2, { fire: true, act: 3, aim: Math.atan2(-24, 120) }); ok(e.some(x => x[0] === 'hit' && x[6]), 'a high shot is a headshot');
 }
+// Flying with a trembling thumb: from low right over the top to low left the engine never stops, and lets go at once.
+{
+  const quiet = { addEventListener() {} }; globalThis.window = quiet; globalThis.matchMedia = () => ({ matches: true }); const { Input } = await import('../src/input.js'), inp = new Input(quiet, (x, y) => [x, y, 844, 390]); inp.on = inp.touch = true; let seed = 7, shake = 0, off = 0, jolt = 0, pv = 0, pa = 0; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const map = { ...MAPS.nodi, solids: [], water: [], h: 1e6 }, p = { x: 1600, y: 5e5, vx: 0, vy: 0, ground: false, jet: false, boost: 0 };
+  for (let t = 0; t < 3600; t++) { shake = shake * .8 + (rnd() - .5) * 6; const a = (90 + 82 * Math.sin(t / 60 * 1.6) + shake) * Math.PI / 180; inp.left = { id: 1, ox: 100, oy: 250, x: 100 + Math.cos(a) * 74, y: 250 - Math.sin(a) * 74 }; stepBody(p, inp.read(null), map); p.x = 1600; const acc = (p.vy - pv) * 60; if (t > 60) { if (!p.jet) off++; jolt = Math.max(jolt, Math.abs(acc - pa)); } pa = acc; pv = p.vy; }
+  ok(!off, `the engine stopped for ${off} ticks under a trembling thumb`); ok(jolt < 400, `flying is uneven: ${Math.round(jolt)}`); inp.left = null; stepBody(p, inp.read(null), map); ok(!p.jet, 'letting go ends the flight');
+  const w = { x: 500, y: 1173.9, vx: 0, vy: 0, ground: true, jet: false, boost: 0 }; for (let t = 0; t < 120; t++) stepBody(w, { mx: 1, my: -.3 }, MAPS.nodi); ok(w.ground && !w.jet, 'a sideways thumb walks and does not take off');
+}
+// Nobody is hit through a floor, thick or thin, by bullets, rockets or grenades; climbing through a thin floor still works.
+{
+  for (const [id, m] of Object.entries(MAPS)) for (const f of m.solids) for (const k of f.h > 60 ? [] : ['ak', 'rocket', 'grenade']) {
+    const s = new Sim({ map: id }), up = s.addPlayer({ id: 'u', name: 'u', char: 0 }), dn = s.addPlayer({ id: 'd', name: 'd', char: 1 }), x = f.x + f.w / 2, y0 = f.y - HH - .01, y1 = f.y + f.h + 75; s.items.length = 0; if (blocked(m, x, y0) || blocked(m, x, y1)) continue; let hit = 0;
+    for (let t = 0; t < 100; t++) { Object.assign(up, { x, y: y0, vx: 0, vy: 0, shield: 0, dead: 0, hp: 100 }); Object.assign(dn, { x, y: y1, vx: 0, vy: 0, dead: 0, hp: 100, shield: 9, gun: k === 'grenade' ? 'pistol' : k, cd: t ? 1 : 0, in: { ...idle(), aim: -Math.PI / 2, fire: k !== 'grenade' && !t, bomb: k === 'grenade' ? 1 : 0 } }); s.step(); hit += s.events.splice(0).filter(e => e[0] === 'hit' && e[1] === 'u').length; }
+    ok(!hit, `${id}: ${k} goes through the floor at ${f.x},${f.y}`);
+  }
+  const f = MAPS.nodi.solids.find(q => q.one), p = { x: f.x + f.w / 2, y: f.y + 90, vx: 0, vy: 0, ground: false, jet: false, boost: 0 }; for (let t = 0; t < 90; t++) stepBody(p, { mx: 0, my: -1 }, MAPS.nodi); ok(p.y < f.y - 60, 'flying up through a thin floor');
+}
+// Every phone works out the same bullets from one shot message.
+{ const a = JSON.stringify(bulletsOf('shotgun', 1, 5, false)); ok(a === JSON.stringify(bulletsOf('shotgun', 1, 5 + 128, false)) && a !== JSON.stringify(bulletsOf('shotgun', 1, 6, false)) && JSON.parse(a).length === 8, 'bullets from a seed'); const q = MAPS.nodi.solids[0]; ok(Math.abs(reach(MAPS.nodi, 450, q.y - 100, Math.PI / 2, 900) - 100) < .01 && reach(MAPS.nodi, 450, q.y - 100, -Math.PI / 2, 50) === 50, 'how far a bullet flies'); }
 console.log(bad ? `${bad} problem(s)` : 'all rules ok'); process.exit(bad ? 1 : 0);

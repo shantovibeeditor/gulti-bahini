@@ -6,7 +6,10 @@ face on your character.
 - `npm run dev` runs it at http://localhost:5190 (and on this Mac's Wi-Fi address for phones at home)
 - `npm test` checks the rules, bots and map; `npm run test:net` plays real rooms in Chrome over the internet
 - `test/safari.swift` opens the game in Safari's engine on the Mac (iPhone faults that Chrome does not show); `node tools/bake/icon.mjs` remakes the icons
-- Speeds are at the top of `src/sim.js`, stick feel in `src/input.js`: slow for everybody, no setting. Flying and bullets never run out, there is no reload. After changing the rules raise `VER` in `src/config.js`: old and new versions then tell each other to update
+- Speeds are at the top of `src/sim.js`, stick feel in `src/input.js`: walking and flying are slow for everybody, without a setting. Flying and bullets never run out, there is no reload. After changing the rules raise `VER` in `src/config.js`: old and new versions then tell each other to update
+- Flying (`stepBody`): the engine starts with a clear push up and stays on until the stick points down or is let go. Thin floors (`one`) can be climbed through but stop bullets, grenades and blasts
+- Bullets are drawn by every phone itself from one `shot` message (`bulletsOf` and `reach` in `src/sim.js`, `bullets` in `src/render.js`); a guest sees its own shots at once, the host decides what they hit. Only rockets and grenades travel in the snapshots
+- `src/settings.js` holds what a player can change and where every part of the match screen sits (`PARTS`), `src/setup.js` the settings screen and the editor. New screen parts go through `part()` in `src/render.js`, then they can be moved too. `node test/settings.test.mjs <address>` tries it with real touches
 - `src/here.js` counts the people who have the game open: each one sends a random number (new every time, no name) to a public topic of the relay every 15 seconds. Pages opened with `?debug` or `?lane=` are counted apart
 - `node test/smooth.mjs` measures how smooth running and turning look (camera jolt should stay under about 150 px/s)
 - `npm run build` makes the web version in `dist/`; `.github/workflows/publish.yml` also builds the Android app
