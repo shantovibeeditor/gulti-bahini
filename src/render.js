@@ -1,12 +1,16 @@
 // Draws one frame: sky, distance, level, players, effects and the on-screen controls.
-import { INK, TAU, CHARS, GUNBN, rr, poly, disc, ink, line, words } from './art.js';
+import { INK, TAU, CHARS, GUNBN, TEAM, dress, rr, poly, disc, ink, line, words } from './art.js';
 import * as real from './real.js';
 import { play, jetSound } from './audio.js';
 import { S, PARTS, place, corner } from './settings.js';
-import { WEAPONS, GUN_Y, bulletsOf, reach, zoomOf, offerAt, canPair, lineUp } from './sim.js';
+import { WEAPONS, GUN_Y, bulletsOf, reach, zoomOf, offerAt, canPair, lineUp, mates, bombOf, swell, BOMBS, KINDS, WINS, OUTS } from './sim.js';
 
 const FONT = '"Baloo Da 2", sans-serif', VIEW = 470;
 export const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+/** Colour of a player's marks: the side in a team match, otherwise the character's own. */
+const mark = p => p.team ? TEAM[p.team].col : CHARS[p.char % CHARS.length].tag;
+/** Standing in smoke: nobody else sees them, except people of the own side and whoever is right beside them. */
+const inSmoke = (view, p) => view.clouds?.find(c => c.k === 'smoke' && Math.hypot(p.x - c.x, p.y - 8 - c.y) < BOMBS.smoke.cloud.r * swell('smoke', c.left) * .85);
 const KITES = ['#e01e62', '#1f9d55', '#ffd23f', '#f0442b'];
 
 /** Moves v[0] towards `to` like a soft spring: starts gently and stops gently. v[1] is its speed, T roughly the time it takes. */
@@ -14,7 +18,7 @@ function ease(v, to, T, dt) { const w = 2 / T, x = w * dt, e = 1 / (1 + x + .48 
 
 export const HAIR = ['#ffffff', '#ffe14d', '#5dff7a', '#53e0ff', '#ff6b5e'];
 export class Renderer {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.beams = []; this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.puffs = new Map(); this.kick = new Map(); this.beams = []; this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
 
   /** The stage is always landscape. In portrait the canvas is turned, so rotation lock on the phone does not matter. */
   resize() {
@@ -29,7 +33,7 @@ export class Renderer {
   headOf() { return null; }
   toStage(x, y) { return this.turned ? [y, innerWidth - x, this.W, this.H] : [x, y, this.W, this.H]; }
   toScreen(x, y) { return { x: (x - this.cam.x) * this.zoom, y: (y - this.cam.y) * this.zoom }; }
-  reset() { this.shots = []; this.beams = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.snap = true; }
+  reset() { this.shots = []; this.beams = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.puffs = new Map(); this.spy = null; this.out = 0; this.snap = true; }
 
   bit(o) { if (this.bits.length < 260) this.bits.push({ life: .5, max: o.life || .5, g: 0, r: 4, vx: 0, vy: 0, rot: 0, vr: 0, ...o }); }
   burst(x, y, n, speed, make) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = speed * (.3 + Math.random() * .7); this.bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, ...make(i) }); } }
@@ -42,7 +46,7 @@ export class Renderer {
       if (n === 'shot') {
         const [, , , x, y, an, seed] = e, r = an / 1000, big = ['shotgun', 'sniper', 'rocket', 'laser', 'magnum'].includes(b), hand = seed >> 6 === 3 ? a + '/2' : a, back = Math.cos(r) < 0 ? 1 : -1; play(b, vol(x, y) * (a === view.me ? 1 : .55)); this.kick.set(hand, big ? 1.6 : b === 'flame' ? .25 : 1); this.flash.set(hand, 1); if (a === view.me && !view.demo) { if (big) this.shake = Math.min(3, this.shake + 2.2); }
         if (b !== 'flame' && b !== 'laser') this.burst(x, y, big ? 6 : 2, 60, () => ({ vx: Math.cos(r) * 90 + Math.random() * 50 - 25, vy: Math.sin(r) * 90 + Math.random() * 50 - 25, life: big ? .5 : .28, r: big ? 9 : 5, g: -40, col: '#d9d4cc', puff: 1 }));
-        if (b !== 'rocket') for (const [t, v, far] of bulletsOf(b, r, seed)) { const end = reach(view.map, x, y, t, far); if (b === 'laser') { this.beams.push({ x, y, a: t, end, t: 0 }); if (end < far) this.spark(x + Math.cos(t) * end, y + Math.sin(t) * end, b); } else this.shots.push({ k: b, who: a, x, y, a: t, v, d: 0, end, far, wall: end < far }); }
+        if (b !== 'rocket') for (const [t, v, far] of bulletsOf(b, r, seed)) { const end = reach(view.map, x, y, t, far); if (b === 'laser') { this.beams.push({ x, y, a: t, end, t: 0 }); if (end < far) this.spark(x + Math.cos(t) * end, y + Math.sin(t) * end, b); } else this.shots.push({ k: b, who: a, team: by(a)?.team || 0, x, y, a: t, v, d: 0, end, far, wall: end < far }); }
         if (!['rocket', 'flame', 'laser'].includes(b)) this.bit({ x: x - Math.cos(r) * 24, y: y - Math.sin(r) * 24 - 3, vx: back * (70 + Math.random() * 60), vy: -150 - Math.random() * 90, life: .55, r: b === 'shotgun' ? 2.6 : 1.7, g: 900, vr: 22, col: b === 'shotgun' ? '#c23a2a' : '#e3b04b', stick: 1 });
       }
       else if (n === 'toss') { const p = by(a); if (p) play('toss', vol(p.x, p.y)); }
@@ -55,10 +59,12 @@ export class Renderer {
       else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = S.nums && this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else if (S.nums) this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(3, this.shake + 1); }
       else if (n === 'ko') {
         const [, , , k, x, y, vx, vy, head] = e, p = by(a), q = by(b); if (!p) continue; play('ko', vol(x, y)); if (b === view.me && a !== b) play('win', .7);
-        this.dolls.push({ i: p.char, id: a, x, y, vx: vx * .6, vy: Math.min(vy, 0) * .5 - 420, rot: 0, vr: (vx < 0 ? -1 : 1) * 9, t: 0 }); this.burst(x, y, 8, 110, () => ({ life: .7, r: 16, g: -50, col: '#e6ddcf', puff: 1 }));
+        this.dolls.push({ i: dress(p), id: a, x, y, vx: vx * .6, vy: Math.min(vy, 0) * .5 - 420, rot: 0, vr: (vx < 0 ? -1 : 1) * 9, t: 0 }); this.burst(x, y, 8, 110, () => ({ life: .7, r: 16, g: -50, col: '#e6ddcf', puff: 1 }));
         if (!view.demo) { this.feed.unshift({ a: q && q !== p ? q : null, b: p, k, head, t: 0 }); if (b === view.me && a !== b) this.cheer(head); this.feed.length = Math.min(4, this.feed.length); if (a === view.me) this.killer = q && q !== p ? q.name : ''; }
       }
       else if (n === 'get') { const [, , , x, y] = e; if (a === view.me && !view.demo) play('get'); this.burst(x, y, 8, 140, () => ({ life: .4, r: 4, col: '#fff3a6', star: 1 })); }
+      else if (n === 'cloud') play('cloud', vol(b, e[3]));
+      else if (n === 'round') { if (!view.demo) play(a && me?.team === a ? 'win' : 'round'); }
       else if (n === 'spawn') this.burst(b, e[3], 10, 170, () => ({ life: .45, r: 9, col: '#fff', puff: 1 }));
     }
   }
@@ -71,7 +77,7 @@ export class Renderer {
   bullets(view, dt, see) {
     const c = this.c, on = view.players.filter(p => !p.dead); this.shots = this.shots.filter(s => {
       if (s.done) return false; const from = s.d, X = Math.cos(s.a), Y = Math.sin(s.a); s.d = Math.min(s.end, s.d + s.v * dt);
-      for (let d = from; d <= s.d + 13; d += 13) { const q = Math.min(d, s.d), x = s.x + X * q, y = s.y + Y * q; if (on.some(p => p.id !== s.who && Math.abs(x - p.x) < 17 && y > p.y - 44 && y < p.y + 27)) { s.d = q; s.done = true; break; } }
+      for (let d = from; d <= s.d + 13; d += 13) { const q = Math.min(d, s.d), x = s.x + X * q, y = s.y + Y * q; if (on.some(p => p.id !== s.who && !mates(p, s) && Math.abs(x - p.x) < 17 && y > p.y - 44 && y < p.y + 27)) { s.d = q; s.done = true; break; } }
       const x = s.x + X * s.d, y = s.y + Y * s.d, len = Math.min(s.d, Math.max(s.k === 'sniper' ? 130 : s.k === 'shotgun' ? 34 : 54, (s.d - from) * 1.15));
       if (!s.done && s.d >= s.end) { s.done = true; if (s.wall && s.k !== 'flame' && see(x, y)) this.spark(x, y, s.k); }
       if (s.k === 'flame') { if (see(x, y, 60)) for (let k = 0; k < 4; k++) { const d = s.d - k * 8, q = d / s.far; if (d > 0) real.fire(c, s.x + X * d, s.y + Y * d + Math.sin(d * .2 + s.a * 40) * 3 * q, q, 8 + 27 * q); } return true; } // puffs close enough together to look like one flame
@@ -95,7 +101,7 @@ export class Renderer {
     const tall = Math.min(map.h, VIEW / S.zoom * far); if (snap) this.view = [tall, 0]; this.vh = ease(this.view, tall, .4, dt); const Z = this.zoom = H / this.vh, VH = this.vh, VW = W / Z;
     let tx = map.w / 2, ty = map.h / 2;
     if (view.demo) { tx = map.w / 2 + Math.sin(this.t * .09) * (map.w / 2 - VW / 2); ty = map.h * .5 + VH / 2 - 260 + Math.sin(this.t * .13) * 160; }
-    else if (me) { tx = me.x; ty = me.y - 20; }
+    else if (me) { const q = this.watched(view, me, dt) || me; tx = q.x; ty = q.y - 20; }
     // the camera stays with the player; looking ahead is added on top and glides over when the player turns round
     const M = this.eye ||= { x: tx, y: ty }, gap = Math.hypot(tx - M.x, ty - M.y), look = me && !me.dead && !view.demo ? far * far : 0, lx = look && Math.cos(me.aim) * 45 * look, ly = look && Math.sin(me.aim) * 28 * look;
     if (snap) { this.leadX = [lx, 0]; this.leadY = [ly, 0]; } else if (gap > 260 && !view.demo) { this.leadX = [this.leadX[0] + M.x - tx, 0]; this.leadY = [this.leadY[0] + M.y - ty, 0]; } // back after a knock-out: glide there
@@ -111,12 +117,14 @@ export class Renderer {
     c.translate(-cx, -cy); if (pic) { real.waterEdge(c, A, map, this.t); real.waterfall(c, map.id, this.t); } const see = (x, y, m = 90) => x > cx - m && x < cx + VW + m && y > cy - m && y < cy + VH + m;
 
     for (const it of view.items) if (it.k && see(it.x, it.y)) { const y = it.y + Math.sin(this.t * 2.6 + it.n) * 4 - 4; disc(c, it.x, y, 25); c.fillStyle = 'rgba(255,243,196,.4)'; c.fill(); c.setLineDash([9, 7]); c.lineDashOffset = -this.t * 16; c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.setLineDash([]); c.save(); c.translate(it.x, y); real.item(c, it.k, this.t); c.restore(); }
-    let mine = false;
+    let mine = false; const tags = [];
     for (const q of view.players) {
       if (q.dead) { this.look.delete(q.id); continue; } const p = this.pose(q, dt), wk = (this.walk.get(p.id) || 0) + Math.abs(p.vx) * dt / 15; this.walk.set(p.id, wk); const kick = Math.max(0, (this.kick.get(p.id) || 0) - dt * 9), ou = Math.max(0, (this.ouch.get(p.id) || 0) - dt); const fl = Math.max(0, (this.flash.get(p.id) || 0) - dt * 14); this.kick.set(p.id, kick); this.ouch.set(p.id, ou); this.flash.set(p.id, fl); const L = p.id + '/2', kick2 = Math.max(0, (this.kick.get(L) || 0) - dt * 9), fl2 = Math.max(0, (this.flash.get(L) || 0) - dt * 14); if (p.off) { this.kick.set(L, kick2); this.flash.set(L, fl2); }
       if (p.id === view.me) mine = p.jet; if (p.jet && Math.random() < .6) this.bit({ x: p.x - Math.cos(p.aim) * 12, y: p.y + 20, vx: Math.random() * 40 - 20, vy: 90 + Math.random() * 60, life: .5, r: 9, col: '#cfcac4', puff: 1 }); if (!see(p.x, p.y)) continue;
+      const fog = view.clouds?.length && inSmoke(view, p); if (fog && me && !me.dead && p.id !== view.me && !mates(p, me) && Math.hypot(p.x - me.x, p.y - me.y) > 75) continue;
+      if (p.team) { c.globalAlpha = .5; real.soft(c, TEAM[p.team].glow, p.x, p.y - 6, 50); c.globalAlpha = 1; }
       if (p.shield) { disc(c, p.x, p.y - 10, 46); c.fillStyle = `rgba(255,243,166,${.16 + .1 * Math.sin(this.t * 14)})`; c.fill(); c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.8)'; c.stroke(); }
-      c.save(); c.translate(p.x, p.y); real.drawPerson(c, p.char, { aim: p.aim, turn: p.turn, dir: p.dir, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, off: p.off, kick2, flash2: fl2, hurt: ou > 0, walk: wk, kick, flash: fl, head: this.headOf(p.id) }); c.restore(); this.tag(p, p.id === view.me);
+      c.save(); c.translate(p.x, p.y); real.drawPerson(c, dress(p), { aim: p.aim, turn: p.turn, dir: p.dir, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, off: p.off, kick2, flash2: fl2, hurt: ou > 0, walk: wk, kick, flash: fl, head: this.headOf(p.id) }); c.restore(); if (fog) tags.push(p); else this.tag(p, p.id === view.me);
     }
     if (!view.demo) jetSound(mine);
     this.bullets(view, dt, see); this.laser(dt);
@@ -131,6 +139,7 @@ export class Renderer {
       else if (b.star) { const r = b.r * (.4 + q); poly(c, b.x, b.y - r * 1.5, b.x + r * .4, b.y - r * .4, b.x + r * 1.5, b.y, b.x + r * .4, b.y + r * .4, b.x, b.y + r * 1.5, b.x - r * .4, b.y + r * .4, b.x - r * 1.5, b.y, b.x - r * .4, b.y - r * .4); c.fillStyle = b.col; c.fill(); }
       else { c.save(); c.translate(b.x, b.y); c.rotate(b.rot); c.fillStyle = b.col; if (b.stick) c.fillRect(-b.r * 1.6, -1.8, b.r * 3.2, 3.6); else { disc(c, 0, 0, b.r); c.fill(); } c.restore(); } return true;
     });
+    if (view.clouds?.length) this.haze(view, me, see, dt); for (const p of tags) if (!me || p.id === view.me || mates(p, me)) this.tag(p, p.id === view.me);
     if (pic) real.waterFront(c, map, this.t); else for (const w of map.water) { c.beginPath(); c.moveTo(w.x, w.y + w.h); for (let x = w.x; x <= w.x + w.w; x += 20) c.lineTo(x, w.y + Math.sin(x * .05 + this.t * 2.4) * 3); c.lineTo(w.x + w.w, w.y + w.h); c.closePath(); c.fillStyle = 'rgba(38,140,178,.62)'; c.fill(); c.beginPath(); for (let x = w.x; x <= w.x + w.w; x += 20) c.lineTo(x, w.y + Math.sin(x * .05 + this.t * 2.4) * 3); c.lineWidth = 3.4; c.strokeStyle = '#e4fbff'; c.stroke(); for (const [a, b] of [[90, 30], [240, 52], [420, 26], [540, 58]]) line(c, 'rgba(228,251,255,.5)', 3, w.x + a + Math.sin(this.t + a) * 8, w.y + b, w.x + a + 40 + Math.sin(this.t + a) * 8, w.y + b); }
     this.pops = this.pops.filter(p => {
       p.t += dt; if (p.text) { if (p.t > .8) return false; c.globalAlpha = Math.min(1, (.8 - p.t) * 4); this.text(p.text, p.x, p.y - p.t * 55, p.big ? 25 : 18, p.col, INK); c.globalAlpha = 1; return true; } if (p.t > .42) return false; real.blast(c, p.x, p.y, p.t / .42, p.R); return true;
@@ -139,11 +148,23 @@ export class Renderer {
     if (!view.demo) this.hud(view, me, input, dt);
   }
 
+  /** Smoke and gas lie over the people in them. Whoever stands inside sees a little more than those outside. */
+  haze(view, me, see) {
+    for (const q of view.clouds) {
+      const R = BOMBS[q.k].cloud.r; if (!see(q.x, q.y, R + 60)) continue; let puffs = this.puffs.get(q.id); if (!puffs) { if (this.puffs.size > 40) this.puffs.clear(); this.puffs.set(q.id, puffs = real.puffsOf(view.map, q.x, q.y, R, q.id % 97)); }
+      const k = swell(q.k, q.left), near = me && !me.dead && Math.hypot(me.x - q.x, me.y - q.y) < R * k; real.haze(this.c, q.k, q.x, q.y, puffs, k, Math.min(1, q.left / 1.4) * (q.k === 'gas' ? .5 : near ? .42 : 1), this.t);
+    }
+  }
+  /** Out for the rest of the round: the camera goes along with somebody who is still in, first of all from the own side. */
+  watched(view, me, dt) {
+    if (view.rule !== 'round' || !me.dead) { this.spy = null; this.out = 0; return null; } if ((this.out += dt) < 1.4) return null;
+    const q = view.players.find(p => p.id === this.spy && !p.dead && (mates(p, me) || !view.players.some(o => !o.dead && mates(o, me)))) || view.players.find(p => !p.dead && mates(p, me)) || view.players.find(p => !p.dead); this.spy = q?.id ?? null; return q;
+  }
   /** Paper kites far away in the sky. */
   kites(cx, drop) { const c = this.c; KITES.forEach((k, i) => { const x = ((i * 610 + this.t * 9 - cx * .35) % 2400 + 2400) % 2400 - 200, y = 70 + (i * 97) % 210 + Math.sin(this.t * .9 + i * 2) * 22 + drop * .16; c.save(); c.translate(x, y); c.beginPath(); c.moveTo(0, 18); c.quadraticCurveTo(-40, 120, -150, 260); c.lineWidth = 1.2; c.strokeStyle = 'rgba(42,16,48,.35)'; c.stroke(); c.rotate(Math.sin(this.t * 1.6 + i) * .25 + .3); poly(c, 0, -20, 17, 0, 0, 20, -17, 0); ink(c, k, 0); poly(c, 0, -20, 17, 0, 0, 0); ink(c, 'rgba(255,255,255,.35)', 0); poly(c, 0, 20, -6, 31, 6, 31); ink(c, '#fff3d6', 0); c.restore(); }); }
 
   text(s, x, y, size, fill, edge, align, max) { words(this.c, s, x, y, size, fill, edge, align, max); }
-  tag(p, me) { const c = this.c, y = p.y - 66, col = CHARS[p.char % CHARS.length].tag; if (S.names) this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
+  tag(p, me) { const c = this.c, y = p.y - 66; if (S.names && p.team) { c.font = `800 14px ${FONT}`; const w = Math.min(112, c.measureText(p.name).width) + 14; rr(c, p.x - w / 2, y - 19, w, 18, 5); c.fillStyle = TEAM[p.team].col; c.fill(); if (me) { c.lineWidth = 2; c.strokeStyle = '#ffe14d'; c.stroke(); } this.text(p.name, p.x, y - 9, 14, me ? '#fff3a6' : '#fff', null, 'center', 112); } else if (S.names) this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
   plate(x, y, w, h, fill = 'rgba(42,16,48,.72)', edge = '#ffd23f') { const c = this.c; rr(c, x, y, w, h, 9); c.fillStyle = fill; c.fill(); if (edge) { c.lineWidth = 2; c.strokeStyle = edge; c.stroke(); } }
 
   /** Short praise after a knock-out: head shots and quick runs. */
@@ -158,38 +179,42 @@ export class Renderer {
     const c = this.c, D = this.dpr, { u, W, H, s } = this.room, edit = this.edit, touch = input.touch || !!edit; c.setTransform(D * u, 0, 0, D * u, 0, 0); input.buttons = [];
     if (edit) this.paper(W, H, edit);
     // arrows toward enemies outside the view
-    if (me && !me.dead && !edit) for (const p of view.players) { if (p === me || p.dead) continue; const q = this.toScreen(p.x, p.y), x = q.x / u, y = q.y / u; if (x > 0 && x < W && y > 0 && y < H) continue; const a = Math.atan2(y - H / 2, x - W / 2), k = Math.min((W / 2 - 26 - s.l) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 22) / Math.abs(Math.sin(a) || 1e-6)); c.save(); c.translate(W / 2 + Math.cos(a) * k, H / 2 + Math.sin(a) * k); c.rotate(a); c.globalAlpha = .85; poly(c, 11, 0, -7, -8, -3, 0, -7, 8); ink(c, CHARS[p.char % CHARS.length].tag, 2.4, '#fff3d6'); c.restore(); c.globalAlpha = 1; }
+    if (me && !me.dead && !edit) for (const p of view.players) { if (p === me || p.dead || (!mates(p, me) && inSmoke(view, p))) continue; const q = this.toScreen(p.x, p.y), x = q.x / u, y = q.y / u; if (x > 0 && x < W && y > 0 && y < H) continue; const a = Math.atan2(y - H / 2, x - W / 2), k = Math.min((W / 2 - 26 - s.l) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - 22) / Math.abs(Math.sin(a) || 1e-6)); c.save(); c.translate(W / 2 + Math.cos(a) * k, H / 2 + Math.sin(a) * k); c.globalAlpha = .85; if (mates(p, me)) { disc(c, 0, 0, 6); ink(c, mark(p), 2.4, '#fff'); } else { c.rotate(a); poly(c, 11, 0, -7, -8, -3, 0, -7, 8); ink(c, mark(p), 2.4, '#fff3d6'); } c.restore(); c.globalAlpha = 1; }
     /** Draws one part of the screen around 0,0 at the place and size the player chose. see(a) sets how clear the next strokes are. */
     const part = (id, draw, tap, key) => {
       const p = place(id, W, H, s, u); if (p.off) return; const o = edit ? Math.max(.25, p.o) : p.o, see = a => { c.globalAlpha = a * o; };
       if (tap || key) input.buttons.push({ x: p.x * u, y: p.y * u, r: Math.min(p.w, p.h) / 2 * p.k * u, tap, key }); c.save(); c.translate(p.x, p.y); c.scale(p.k, p.k); see(1); draw(see, p); c.restore(); c.globalAlpha = 1; if (edit) this.outline(id, p, edit.id === id, W, H);
     };
+    while (input.turns > 0) { input.turns--; if (me && !me.dead) { const all = KINDS.filter(k => me[BOMBS[k].key] > 0), i = all.indexOf(bombOf(me, input.kind)); if (all.length) input.kind = all[(i + 1) % all.length]; } }
+    const held = me ? bombOf(me, input.kind) : 'grenade', have = me ? me[BOMBS[held].key] || 0 : 0;
     if (me) {
       part('hp', see => {
-        this.plate(-88, -28, 176, 56); c.save(); rr(c, -83, -23, 46, 46, 8); c.fillStyle = '#ffe0a8'; c.fill(); c.clip(); c.translate(-83, -23); if (me.dead) see(.45); real.drawPortrait(c, me.char, 46, this.headOf(me.id)); c.restore();
+        this.plate(-88, -28, 176, 56); c.save(); rr(c, -83, -23, 46, 46, 8); c.fillStyle = '#ffe0a8'; c.fill(); c.clip(); c.translate(-83, -23); if (me.dead) see(.45); real.drawPortrait(c, dress(me), 46, this.headOf(me.id)); c.restore();
         const v = me.hp / 100; rr(c, -30, -18, 110, 14, 7); c.fillStyle = 'rgba(255,255,255,.2)'; c.fill(); if (v > .02) { rr(c, -30, -18, Math.max(14, 110 * v), 14, 7); c.fillStyle = me.hp > 55 ? '#58d364' : me.hp > 25 ? '#ffc61a' : '#ff4a3d'; c.fill(); }
-        if (me.off) for (const [k, x, y] of [[me.off, -4, 9], [me.gun, -14, 16]]) { c.save(); c.translate(x, y); real.gun(c, k, 26); c.restore(); } else { c.save(); c.translate(-10, 13); real.gun(c, me.gun, 38); c.restore(); } this.text('∞', 21, 13, 19, '#ffe14d', null); c.save(); c.translate(54, 13); c.scale(.68, .68); real.boma(c, 0); c.restore(); this.text(bn(me.bombs), 72, 14, 15, '#fff', null);
+        if (me.off) for (const [k, x, y] of [[me.off, -4, 9], [me.gun, -14, 16]]) { c.save(); c.translate(x, y); real.gun(c, k, 26); c.restore(); } else { c.save(); c.translate(-10, 13); real.gun(c, me.gun, 38); c.restore(); } this.text('∞', 21, 13, 19, '#ffe14d', null); c.save(); c.translate(54, 13); c.scale(.68, .68); real.boma(c, 0, held); c.restore(); this.text(bn(have), 72, 14, 15, '#fff', null);
       });
       part('map', () => this.radar(view, me));
     }
-    const sec = Math.max(0, Math.ceil(view.left / 60)), hot = sec <= 10; part('time', () => { this.plate(-44, -15, 88, 30, hot ? '#c4173f' : undefined); this.text(bn(Math.floor(sec / 60)) + ':' + bn(String(sec % 60).padStart(2, '0')), 0, 2, 21, '#fff'); });
+    const sec = Math.max(0, Math.ceil(view.left / 60)), hot = sec <= 10; part('time', () => { this.plate(-44, -15, 88, 30, hot ? '#c4173f' : undefined); this.text(bn(Math.floor(sec / 60)) + ':' + bn(String(sec % 60).padStart(2, '0')), 0, 2, 21, '#fff'); if (view.rule) this.sides(view, me); });
     if (hot && sec !== this.lastSec && sec > 0) play('beep'); this.lastSec = sec;
     const round = () => { disc(c, 0, 0, 15); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#ffd23f'; c.stroke(); };
     part('exit', () => { round(); line(c, '#fff', 2.6, -5, -5, 5, 5); line(c, '#fff', 2.6, 5, -5, -5, 5); }, () => view.leave?.());
     part('gear', () => { round(); c.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; c.moveTo(Math.cos(a) * 5, Math.sin(a) * 5); c.lineTo(Math.cos(a) * 8.6, Math.sin(a) * 8.6); } c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke(); disc(c, 0, 0, 4.6); c.lineWidth = 2.6; c.stroke(); }, () => view.setup?.());
     const top = [...view.players].sort((a, b) => b.score - a.score || a.falls - b.falls), show = top.slice(0, 4); if (me && !show.includes(me)) show[3] = me;
-    part('score', () => show.forEach((p, i) => { const y = -39 + i * 20; rr(c, -59, y, 118, 18, 5); c.fillStyle = p === me ? 'rgba(255,210,63,.92)' : 'rgba(42,16,48,.6)'; c.fill(); disc(c, -49, y + 9, 4.5); ink(c, CHARS[p.char % CHARS.length].tag, 1.4, '#fff3d6'); this.text(p.name, -40, y + 10, 12.5, p === me ? INK : '#fff', null, 'left', 70); this.text(bn(p.score), 52, y + 10, 13.5, p === me ? INK : '#ffe14d', null, 'right'); }));
+    part('score', () => show.forEach((p, i) => { const y = -39 + i * 20; rr(c, -59, y, 118, 18, 5); c.fillStyle = p === me ? 'rgba(255,210,63,.92)' : 'rgba(42,16,48,.6)'; c.fill(); disc(c, -49, y + 9, 4.5); ink(c, mark(p), 1.4, '#fff3d6'); this.text(p.name, -40, y + 10, 12.5, p === me ? INK : '#fff', null, 'left', 70); this.text(bn(p.score), 52, y + 10, 13.5, p === me ? INK : '#ffe14d', null, 'right'); }));
     this.feed = this.feed.filter(f => (f.t += dt) < 4.5); const news = edit ? view.players.slice(0, 2).map((b, i) => ({ a: view.players[i + 1] || null, b, k: i ? 'ak' : 'shotgun', t: 0 })) : this.feed;
-    part('feed', see => news.forEach((f, i) => { const y = -31 + i * 21, x = 85; see(Math.min(1, (4.5 - f.t) * 2)); c.font = `800 12px ${FONT}`; const wb = Math.min(62, c.measureText(f.b.name).width), wa = f.a ? Math.min(62, c.measureText(f.a.name).width) : 0; rr(c, x - wb - wa - 58, y - 9, wb + wa + 58, 19, 5); c.fillStyle = 'rgba(42,16,48,.6)'; c.fill(); if (f.a) this.text(f.a.name, x - wb - 50, y + 1, 12, f.a.id === view.me ? '#ffe14d' : '#fff', null, 'right', 62); this.text(f.b.name, x - 8, y + 1, 12, f.b.id === view.me ? '#ff8f85' : '#fff', null, 'right', 62); c.save(); c.translate(x - wb - 28, y + 1); if (f.k === 'grenade') { c.scale(.7, .7); real.boma(c, 0); } else real.gun(c, f.k, 30); c.restore(); if (f.head) { disc(c, x - wb - 28, y - 7, 3.4); c.fillStyle = '#ffb01f'; c.fill(); } }));
+    part('feed', see => news.forEach((f, i) => { const y = -31 + i * 21, x = 85; see(Math.min(1, (4.5 - f.t) * 2)); c.font = `800 12px ${FONT}`; const wb = Math.min(62, c.measureText(f.b.name).width), wa = f.a ? Math.min(62, c.measureText(f.a.name).width) : 0; rr(c, x - wb - wa - 58, y - 9, wb + wa + 58, 19, 5); c.fillStyle = 'rgba(42,16,48,.6)'; c.fill(); if (f.a) this.text(f.a.name, x - wb - 50, y + 1, 12, f.a.id === view.me ? '#ffe14d' : f.a.team ? TEAM[f.a.team].pale : '#fff', null, 'right', 62); this.text(f.b.name, x - 8, y + 1, 12, f.b.id === view.me ? '#ff8f85' : f.b.team ? TEAM[f.b.team].pale : '#fff', null, 'right', 62); c.save(); c.translate(x - wb - 28, y + 1); if (BOMBS[f.k]) { c.scale(.7, .7); real.boma(c, 0, f.k); } else real.gun(c, f.k, 30); c.restore(); if (f.head) { disc(c, x - wb - 28, y - 7, 3.4); c.fillStyle = '#ffb01f'; c.fill(); } }));
     if (view.count > 0) { const n = Math.ceil(view.count); this.text(bn(n), W / 2, H * .42, 90 + 50 * (view.count % 1), '#ffd23f', INK); if (n !== this.lastN) play('beep'); this.lastN = n; }
     else if (this.lastN) { this.lastN = 0; this.goT = .9; play('go'); } if (this.goT > 0) { this.goT -= dt; this.text('শুরু!', W / 2, H * .42, 84, '#ffd23f', INK); }
-    if (me?.dead) { this.text(this.killer ? `${this.killer} আপনাকে আউট করেছে!` : 'নিজেই নিজেকে আউট!', W / 2, H * .36, 25, '#fff', INK, 'center', W * .8); this.text('ফিরছেন ' + bn(Math.max(1, Math.ceil(me.dead))), W / 2, H * .36 + 32, 20, '#ffd23f', INK); }
+    const away = me?.dead && view.rule === 'round' && !(view.rest > 0); if (me?.dead && !(view.rest > 0) && !(away && this.spy)) { this.text(this.killer ? `${this.killer} আপনাকে আউট করেছে!` : 'নিজেই নিজেকে আউট!', W / 2, H * .36, 25, '#fff', INK, 'center', W * .8); this.text(view.rule === 'round' ? 'পরের রাউন্ডে ফিরবেন' : 'ফিরছেন ' + bn(Math.max(1, Math.ceil(me.dead))), W / 2, H * .36 + 32, 20, '#ffd23f', INK); }
+    if (away && this.spy) { const q = view.players.find(p => p.id === this.spy); this.text(`পরের রাউন্ডে ফিরবেন। দেখছেন: ${q?.name || ''}`, W / 2, H * .22, 18, '#fff', INK, 'center', W * .7); }
+    if (view.rest > 0 && !edit) { const t = view.last, end = Math.max(...view.wins) >= WINS; this.text(t ? `রাউন্ড জিতেছে ${TEAM[t].bn}!` : 'এই রাউন্ডে কেউ জেতেনি!', W / 2, H * .36, 32, t ? TEAM[t].pale : '#fff', INK, 'center', W * .8); this.text(`${bn(view.wins[1])} - ${bn(view.wins[2])}`, W / 2, H * .36 + 40, 34, '#ffd23f', INK); this.text(end ? 'খেলা শেষ!' : 'পরের রাউন্ড ' + bn(Math.max(1, Math.ceil(view.rest))), W / 2, H * .36 + 72, 18, '#fff', INK); }
     if (this.mark > 0) { const q = 9 + (this.mark > 1 ? 4 : 0), m = this.mouseAt(input, me); this.mark -= dt * 6; if (m) { c.globalAlpha = Math.min(1, this.mark * 2); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) line(c, this.mark > 1 ? '#ffb01f' : '#fff', 2.6, m.x / u + a * 4, m.y / u + b * 4, m.x / u + a * q, m.y / u + b * q); c.globalAlpha = 1; } }
     if (this.praise?.t > 0) { this.praise.t -= dt; const q = Math.min(1, this.praise.t * 3); c.globalAlpha = q; this.text(this.praise.s, W / 2, H * .24 - (1.6 - this.praise.t) * 8, 27, '#ffd23f', INK); c.globalAlpha = 1; }
     if (view.note) this.text(view.note, W / 2, H * .2, 18, '#fff', INK, 'center', W * .8);
     // aim: a crosshair (in another colour when a shot would reach somebody), and dark edges with a finer cross while looking through the scope
     const zoomed = input.scope && me && !me.dead && zoomOf(me) > 1, m = me && !me.dead && !edit && !(view.count > 0) ? this.mouseAt(input, me) : null;
-    if (m) { const x = m.x / u, y = m.y / u, n = S.hairk, lock = lineUp(view.map, view.players, me, me.gun, me.aim) !== null, g = zoomed ? 5 : 8 * n, L = zoomed ? 22 : 7 * n; c.globalAlpha = .85; for (const [w, col] of [[3.4 * n, 'rgba(20,10,20,.55)'], [1.5 * n, lock || (zoomed && !S.hair) ? S.hair === 4 ? '#ffe14d' : '#ff5a4a' : HAIR[S.hair]]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
+    if (m) { const x = m.x / u, y = m.y / u, n = S.hairk, lock = lineUp(view.map, view.players, me, me.gun, me.aim, view.clouds) !== null, g = zoomed ? 5 : 8 * n, L = zoomed ? 22 : 7 * n; c.globalAlpha = .85; for (const [w, col] of [[3.4 * n, 'rgba(20,10,20,.55)'], [1.5 * n, lock || (zoomed && !S.hair) ? S.hair === 4 ? '#ffe14d' : '#ff5a4a' : HAIR[S.hair]]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
     if (zoomed) { const g = c.createRadialGradient(W / 2, H / 2, H * .5, W / 2, H / 2, W * .62); g.addColorStop(0, 'rgba(10,6,12,0)'); g.addColorStop(1, 'rgba(10,6,12,.5)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
     // controls
     if (!touch) return; const mid = id => { const p = place(id, W, H, s, u); return { x: p.x * u, y: p.y * u, r: p.w / 2 * p.k * u, o: p.o }; }; input.homes = { left: mid('move'), right: mid('fire') };
@@ -204,7 +229,8 @@ export class Renderer {
       if (deal?.take) offer('take', 26, '#ffd23f', () => { input.takes++; }, () => real.gun(c, deal.k, 40), 'নিন');
       if (deal?.both || pair) { const k = deal?.both ? edit ? 'uzi' : deal.k : me.off || me.alt, down = !deal?.both && pair < 0; offer('both', 24, down ? '#fff3d6' : '#5dff7a', () => { input.boths++; }, () => { if (down) return real.gun(c, me.gun, 30); for (const [g, x, y] of [[k, 4, -5], [edit ? 'pistol' : me.gun, -4, 4]]) { c.save(); c.translate(x, y); real.gun(c, g, 26); c.restore(); } }, down ? 'এক হাতে' : 'দুই হাতে'); }
     }
-    part('bomb', see => { see((me?.bombs ? .95 : .4) * veil('bomb')); disc(c, 0, 0, 25); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.translate(0, 1); c.scale(1.25, 1.25); real.boma(c, 0); }, () => input.bombs++);
+    part('bomb', see => { see((have ? .95 : .4) * veil('bomb')); disc(c, 0, 0, 25); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.translate(0, 1); c.scale(1.25, 1.25); real.boma(c, 0, held); c.scale(.8, .8); disc(c, 15, 15, 8.5); c.fillStyle = INK; c.fill(); this.text(bn(have), 15, 16, 12.5, '#fff', null); }, () => input.bombs++);
+    if (me) { const all = KINDS.filter(k => me[BOMBS[k].key] > 0), next = all[(all.indexOf(held) + 1) % (all.length || 1)] || 'smoke', on = all.length > 1 || !!edit; part('kind', see => { see((on ? .92 : .3) * veil('kind')); disc(c, 0, 0, 18); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#ffd23f'; c.stroke(); c.save(); c.scale(.72, .72); real.boma(c, 0, edit ? 'smoke' : next); c.restore(); }, () => { input.turns++; }); }
     /** A button that works for as long as it is held. */
     const press = (id, col, r, draw, lit = !!input.held[id]) => part(id, see => { see((lit ? 1 : .88) * veil(id)); disc(c, 0, 0, r); c.fillStyle = col; c.fill(); if (lit) { c.fillStyle = 'rgba(255,255,255,.3)'; c.fill(); } c.lineWidth = 3; c.strokeStyle = lit ? '#ffd23f' : '#fff3d6'; c.stroke(); draw(); }, null, id);
     press('fly', '#17a398', 29.5, () => { for (const y of [-7, 4]) { c.beginPath(); c.moveTo(-10, y + 5); c.lineTo(0, y - 5); c.lineTo(10, y + 5); c.lineWidth = 4.6; c.strokeStyle = '#fff3d6'; c.stroke(); } poly(c, -5, 14, 0, 22, 5, 14); c.fillStyle = '#ffd23f'; c.fill(); }, S.tapfly ? input.engine : !!input.held.fly);
@@ -232,11 +258,16 @@ export class Renderer {
     const [x, y] = corner(p, W, H), a = (x > p.x) === (y > p.y) ? Math.PI / 4 : -Math.PI / 4; disc(c, x, y, 10); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke(); c.save(); c.translate(x, y); c.rotate(a); line(c, INK, 2, -5, 0, 5, 0); line(c, INK, 2, -2.5, -2.5, -5, 0, -2.5, 2.5); line(c, INK, 2, 2.5, -2.5, 5, 0, 2.5, 2.5); c.restore();
   }
 
+  /** Points of the two sides beside the clock, the own side with a yellow edge, and who is still in during a round. */
+  sides(view, me) {
+    const c = this.c; for (const t of [1, 2]) { const s = t === 1 ? -1 : 1, x = s * 68; rr(c, x - 21, -15, 42, 30, 9); c.fillStyle = TEAM[t].col; c.fill(); c.lineWidth = 2.4; c.strokeStyle = me?.team === t ? '#ffe14d' : 'rgba(255,255,255,.55)'; c.stroke(); this.text(bn(view.wins[t]), x, 2, 21, '#fff'); if (view.rule === 'round') view.players.filter(p => p.team === t).forEach((p, i) => { disc(c, s * (52 + i * 11), 22, 3.6); ink(c, p.dead ? 'rgba(42,16,48,.6)' : TEAM[t].glow, 1.4, '#fff'); }); }
+    if (view.rule === 'first') this.text(`আগে ${bn(OUTS)} আউট`, 0, 25, 12, '#fff', INK);
+  }
   /** The whole map in small, with everybody on it. */
   radar(view, me) {
     const c = this.c, map = view.map, w = 126, h = 62, k = Math.min((w - 8) / map.w, (h - 8) / map.h), x0 = -map.w * k / 2, y0 = -map.h * k / 2; this.plate(-w / 2, -h / 2, w, h, 'rgba(42,16,48,.62)', 'rgba(255,210,63,.8)');
     if (this.mini?.id !== map.id) { const q = document.createElement('canvas'), z = 3; q.id = map.id; q.width = Math.ceil(map.w * k * z); q.height = Math.ceil(map.h * k * z); const g = q.getContext('2d'); g.scale(k * z, k * z); for (const s of map.solids) { g.fillStyle = s.one ? '#d9b27a' : '#b9a58c'; g.fillRect(s.x, s.y, s.w, Math.max(s.h, 30)); } g.fillStyle = 'rgba(80,190,230,.8)'; for (const s of map.water) g.fillRect(s.x, s.y, s.w, s.h); this.mini = q; }
-    c.drawImage(this.mini, x0, y0, map.w * k, map.h * k); const dot = (p, r) => { disc(c, x0 + p.x * k, y0 + Math.max(0, p.y) * k, r); ink(c, p === me ? '#ffe14d' : CHARS[p.char % CHARS.length].tag, 1.2, p === me ? '#fff' : INK); };
-    for (const p of view.players) if (p !== me && !p.dead) dot(p, 2.7); if (!me.dead) dot(me, 3.4);
+    c.drawImage(this.mini, x0, y0, map.w * k, map.h * k); const dot = (p, r) => { disc(c, x0 + p.x * k, y0 + Math.max(0, p.y) * k, r); ink(c, p === me ? '#ffe14d' : mark(p), 1.2, p === me ? '#fff' : INK); };
+    for (const q of view.clouds || []) { disc(c, x0 + q.x * k, y0 + Math.max(0, q.y) * k, BOMBS[q.k].cloud.r * k); c.fillStyle = q.k === 'gas' ? 'rgba(170,220,60,.6)' : 'rgba(235,235,235,.6)'; c.fill(); } for (const p of view.players) if (p !== me && !p.dead && (mates(p, me) || !inSmoke(view, p))) dot(p, 2.7); if (!me.dead) dot(me, 3.4);
   }
 }

@@ -10,6 +10,7 @@ export const PARTS = {
   shoot: { bn: 'ফায়ার বোতাম', round: true, hide: true, off: true, size: () => [78, 78], at: (W, H, s) => [W - s.r - 68, H - s.b - 76] },
   shoot2: { bn: 'বাঁ ফায়ার বোতাম', round: true, hide: true, off: true, size: () => [58, 58], at: (W, H, s) => [s.l + 74, H - s.b - 168] },
   bomb: { bn: 'গ্রেনেড', round: true, size: () => [50, 50], at: (W, H, s) => [W - s.r - 34, H - s.b - 158] },
+  kind: { bn: 'গ্রেনেড বদল', round: true, hide: true, size: () => [36, 36], at: (W, H, s) => [W - s.r - 72, H - s.b - 204] },
   swap: { bn: 'বন্দুক বদল', round: true, size: () => [44, 44], at: (W, H, s) => [W - s.r - 149, H - s.b - 137] },
   take: { bn: 'বন্দুক তোলা', round: true, size: () => [52, 52], at: (W, H, s) => [W - s.r - 207, H - s.b - 158] },
   both: { bn: 'দুই হাতে বন্দুক', round: true, size: () => [48, 48], at: (W, H, s) => [W - s.r - 152, H - s.b - 191] },

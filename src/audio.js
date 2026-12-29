@@ -39,14 +39,16 @@ const FX = {
   head: v => { tone(1500, 1450, .16, .24 * v, 'triangle'); hiss(3500, 2, .05, .25 * v); },
   toss: v => tone(260, 520, .12, .2 * v, 'triangle'),
   boom: v => { tone(170, 32, .5, .8 * v); hiss(900, .6, .55, .75 * v, 0, 'lowpass', 90); for (let i = 0; i < 5; i++) hiss(3800, 4, .03, .16 * v, .1 + Math.random() * .25); },
+  cloud: v => { hiss(2600, .6, 1.1, .5 * v, 0, 'bandpass', 700); tone(300, 120, .12, .2 * v, 'triangle'); },
   hit: v => { tone(210, 110, .08, .35 * v, 'square'); hiss(1500, 1, .05, .3 * v); },
   tick: v => tone(1300, 900, .05, .1 * v, 'triangle'),
   ko: v => { tone(740, 120, .5, .3 * v, 'triangle'); tone(420, 70, .55, .2 * v, 'sawtooth', .04); },
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .22, .24, 'triangle', i * .09)),
   get: () => { tone(620, 930, .09, .22, 'triangle'); tone(930, 1240, .12, .22, 'triangle', .07); },
+  round: () => [392, 523, 659].forEach((f, i) => tone(f, f, .2, .22, 'triangle', i * .11)),
   beep: () => tone(660, 660, .12, .25, 'square'), go: () => tone(990, 990, .35, .28, 'square'), tap: () => tone(480, 320, .05, .16, 'triangle'),
 };
-const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'load', 'toss', 'boom']);
+const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'load', 'toss', 'boom', 'cloud']);
 export function play(name, vol = 1) { const k = GUNS.has(name) ? S.vgun : S.vfx; if (ac && sound.on && vol * k > .03 && FX[name]) { const all = out; if (k < 1) { out = ac.createGain(); out.gain.value = k; out.connect(all); } FX[name](vol); out = all; } }
 let jet;
 export function jetSound(on) {

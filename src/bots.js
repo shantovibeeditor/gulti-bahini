@@ -1,5 +1,5 @@
 // Computer players: walk a coarse grid path to a goal, then aim and shoot.
-import { blocked, sees, angDiff, clamp, WEAPONS, DT, HW, HH, GUN_Y, lifeLeft, rangeOf, offerAt, canPair } from './sim.js';
+import { blocked, sees, angDiff, clamp, WEAPONS, DT, HW, HH, GUN_Y, lifeLeft, rangeOf, offerAt, mates, hazy, throwOf, BOMBS } from './sim.js';
 
 const C = 40;
 /** Every computer player is equally strong, always. err: how far the aim wanders, duty: share of the time the trigger is down, wait: seconds before it notices someone. */
@@ -48,18 +48,19 @@ export function findPath(map, x1, y1, x2, y2) {
 }
 
 export function think(p, sim) {
-  const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, act: 0, take: 0, both: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
-  const out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: m.bombs, assist: false, scope: true, act: m.act, take: m.take, both: m.both };
+  const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, kind: 'grenade', act: 0, take: 0, both: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
+  const out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: throwOf(m.bombs, m.kind), assist: false, scope: true, act: m.act, take: m.take, both: m.both };
   if (p.dead) { m.path = []; m.t = 0; return out; }
 
   let foe = null, fd = Infinity;
   for (const o of sim.players.values()) {
-    if (o === p || o.dead) continue;
+    if (o === p || o.dead || mates(o, p)) continue;
     const d = Math.hypot(o.x - p.x, o.y - p.y) * (o.id === m.last ? .75 : 1);
     if (d < fd) { fd = d; foe = o; }
   }
   m.last = foe?.id;
-  const clear = foe && sees(sim.map, p.x, p.y + GUN_Y, foe.x, foe.y);
+  const clear = foe && sees(sim.map, p.x, p.y + GUN_Y, foe.x, foe.y) && !hazy(sim.clouds, p.x, p.y + GUN_Y, foe.x, foe.y);
+  const gas = sim.clouds.find(c => c.k === 'gas' && sim.gassed(p, c)); if (gas && !m.cough) m.t = 0; m.cough = !!gas; // out of there at once
 
   m.seen = clear ? Math.min(9, (m.seen || 0) + DT) : 0;
 
@@ -76,7 +77,8 @@ export function think(p, sim) {
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
-    if (item) { gx = item.x; gy = item.y; }
+    if (gas) { item = null; const s = p.x < gas.x ? -1 : 1, to = p.x + s * 260 > 40 && p.x + s * 260 < sim.map.w - 40 ? s : -s; gx = gas.x + to * 280; gy = p.y - 40; }
+    else if (item) { gx = item.x; gy = item.y; }
     else if (clear && fd < reach * .75) { // keep some distance and keep moving
       if (Math.random() < .35) m.side = -m.side;
       const gap = clamp(reach * .55, 90, 420);
@@ -108,8 +110,8 @@ export function think(p, sim) {
       : (out.mx < 0 ? Math.PI : 0);
     m.aim += clamp(angDiff(want, m.aim), -L.turn * DT, L.turn * DT);
     m.burst -= DT;
-    if (m.burst <= 0) { m.fire = Math.random() < L.duty; m.burst = .3 + Math.random() * .5; if (clear && m.fire && p.bombs && fd > 170 && fd < 430 && Math.random() < L.bomb * .5) m.bombs++; }
-    out.aim = m.aim; out.bomb = m.bombs;
+    if (m.burst <= 0) { m.fire = Math.random() < L.duty; m.burst = .3 + Math.random() * .5; if (clear && m.fire && fd > 170 && fd < 430 && Math.random() < L.bomb * .5) { const k = lifeLeft(p) < 40 && p.smokes ? 'smoke' : p.gases && Math.random() < .4 ? 'gas' : 'grenade'; if (p[BOMBS[k].key]) { m.kind = k; m.bombs = m.bombs + 1 & 63; } } }
+    out.aim = m.aim; out.bomb = throwOf(m.bombs, m.kind);
     out.fire = clear && m.seen > L.wait && m.fire && fd < Math.min(L.range * (p.gun === 'sniper' ? 1.5 : 1), rangeOf(p.gun, want) * .97) && Math.abs(angDiff(want, m.aim)) < .3 && !(p.gun === 'rocket' && fd < 150);
   }
   return out;

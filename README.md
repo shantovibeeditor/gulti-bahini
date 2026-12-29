@@ -1,7 +1,7 @@
 # ইকু বাহিনী (Iku Bahini)
 
-Family jetpack game. One phone hosts a room, up to 8 people join with a 5-digit code. Six maps, twelve guns and a grenade, bots, and your own
-face on your character.
+Family jetpack game. One phone hosts a room, up to 8 people join with a 5-digit code. Six maps, twelve guns, grenades, smoke and gas, everyone for
+themselves or red against blue, bots, and your own face on your character.
 
 - `npm run dev` runs it at http://localhost:5190 (and on this Mac's Wi-Fi address for phones at home)
 - `npm test` checks the rules, bots and map; `npm run test:net` plays real rooms in Chrome over the internet
@@ -11,6 +11,10 @@ face on your character.
 - Bullets are drawn by every phone itself from one `shot` message (`bulletsOf` and `reach` in `src/sim.js`, `bullets` in `src/render.js`); a guest sees its own shots at once, the host decides what they hit. Only rockets and grenades travel in the snapshots
 - Guns are the `WEAPONS` list in `src/sim.js`: `range` is how far a shot goes (a phone shows about 510 to each side and 235 up and down; `tilt` shortens shots up and down, `fade` weakens them on the last part), `one` marks the small guns that fit one in each hand (`gun` + `off`, on the back `alt` + `altoff`), `pierce` goes through people, `spin` has to turn first. A gun on the ground is only picked up by itself while the back is empty; after that the player presses "নিন" (`take`) or "দুই হাতে" (`both`). A new gun also needs its model in `tools/bake/body.js` (`node tools/bake/run.mjs guns`), its muzzle in `src/real.js` (`TIP`, `SPAN`), a name in `src/art.js`, a sound in `src/audio.js` and a place in the list of `src/pack.js`
 - A match lasts 10 minutes (`min` in `src/session.js`), also online; a room's host can pick 3 or 5. The clock travels as 16 bits, so 18 minutes is the most
+- Teams (`team` 1 red, 2 blue): the host switches a room to "লাল বনাম নীল" and picks how it is won (`RULES` in `src/sim.js`: ten minutes, first to `OUTS`, or `WINS` rounds in which nobody comes back). Everybody picks their own side in the room, the host can move people, at most `TEAM_SIZE` on each. `botsFor` in `src/session.js` says how many bots fill a side. Nothing hurts people of the own side (`mates`), and everybody wears the colour of their side (`dress` in `src/art.js`). Rooms with strangers have no teams
+- Things to throw are the `BOMBS` list in `src/sim.js`: the grenade, smoke (hides people from aim help, bots, name tags and the small map: `hazy`, `inSmoke`) and gas (hurts whoever stands in it, not through floors: `gassed`). Clouds travel in the snapshots, every phone works out the puffs itself
+- `node test/teams.test.mjs` checks both
+- Back button on Android: `goBack` in `src/main.js` goes one step back and asks before leaving a match or a room; `MainActivity.java` calls it in the app, the page history does in a browser
 - Computer players are all equally strong, everywhere and always (`L` in `src/bots.js`); there is no setting for it. They notice someone after `wait` seconds and use one gun at a time
 - Update button (`src/update.js`): `vite.config.js` writes the build time and file list to `version.json`. The first screen looks for a newer one and offers it. The website and iPhone icon load the page again; the Android app fetches only the files it lacks into its own box, and `public/sw.js` (`sw.js?app`) serves them from then on. A version that fails to start four times is dropped. Raise `apk` in `vite.config.js` only when an update needs a newly installed app (new Android code); the button then offers the APK. `node test/update.test.mjs` tries all of it
 - `src/settings.js` holds what a player can change and three layouts that say where every part of the match screen sits (`PARTS`; `off` parts such as the fly and fire buttons are there once the player adds them), `src/setup.js` the settings screen (pages, sliders, switches) and the editor. New screen parts go through `part()` in `src/render.js`, buttons that are held through `press()` there and `held` in `src/input.js`. `node test/settings.test.mjs <address>` tries it all with real touches

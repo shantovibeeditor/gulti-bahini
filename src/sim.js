@@ -13,7 +13,7 @@ export const ease = v => Math.sign(v) * Math.min(1, Math.abs(v) * 1.15) ** 1.3;
 /** Life of a full player. Phones are told the share that is left, 0 to 100, so this number can change without a new VER. */
 export const HEALTH = 250;
 export const lifeLeft = p => p.hp > 0 ? Math.max(1, Math.round(p.hp / HEALTH * 100)) : 0;
-const RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
+const AWAY = 25, RESPAWN = 2.6, SHIELD = 2, BOMB_FUSE = 1.35;
 
 // Guns never run dry and never reload. rate: seconds between shots, range: how far a bullet gets, about what a phone shows (a scope shows more), zoom: how much more the scope shows, tip: hand to muzzle,
 // one: small enough for one hand, so two can be held at once, keep: hits as hard at the end of its range, spin: seconds before it starts firing, pierce: goes through people
@@ -42,7 +42,24 @@ const fade = q => 1 - .4 * Math.max(0, q - .6) / .4;
 export const GUN_Y = -9; // shoulder height, where bullets leave the player
 const HEAD_TOP = 42, NECK = 13, HEADSHOT = 1.5; // the head stands above the walking box, but bullets still hit it
 export const BOMB = { speed: 720, grav: 950, r: 8, boom: { r: 145, dmg: 100 } };
-const DROPS = ['uzi', 'uzi', 'magnum', 'magnum', 'smg', 'smg', 'ak', 'ak', 'm4', 'm4', 'shotgun', 'shotgun', 'flame', 'laser', 'mini', 'sniper', 'rocket', 'grenade', 'grenade', 'grenade', 'cha', 'cha', 'cha', 'cha'], DROPPED = 10; // DROPPED: seconds a gun somebody left behind stays there
+/** What can be thrown. Smoke hides everybody inside and behind it. Gas hurts for as long as somebody stands in it. have: what everyone starts a life with, max: how many fit,
+ *  more: what one from the ground gives, r: how wide the cloud gets, life: how long it stays, dmg: every GASP seconds. The order is the number phones send, so new kinds go at the end. */
+export const BOMBS = { grenade: { ...BOMB, key: 'bombs', have: 2, max: 5, more: 2 }, smoke: { ...BOMB, boom: null, key: 'smokes', have: 1, max: 3, more: 2, cloud: { r: 125, life: 10 } }, gas: { ...BOMB, boom: null, key: 'gases', have: 1, max: 3, more: 2, cloud: { r: 105, life: 7, dmg: 9 } } };
+export const KINDS = Object.keys(BOMBS), GASP = .5, CLOUDS = 10; // CLOUDS: the most there can be at once, the oldest goes first
+/** The kind in the hand: the chosen one, or the first one that is left when it is used up. */
+export const bombOf = (p, want) => p[BOMBS[want]?.key] > 0 ? want : KINDS.find(k => p[BOMBS[k].key] > 0) || want || 'grenade';
+/** Clouds open quickly and thin out at the end: the share of full size, 0 to 1. `t`: seconds left. */
+export const swell = (k, t) => { const c = BOMBS[k].cloud; return Math.min(1, .35 + (c.life - t) * 1.3, .3 + t * .7); };
+/** True when smoke stands between two points, or around the far one. Right next to each other people still see each other. */
+export function hazy(clouds, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, d = dx * dx + dy * dy; if (!clouds?.length || d < 4900) return false;
+  return clouds.some(c => { if (c.k !== 'smoke') return false; const t = clamp(((c.x - x1) * dx + (c.y - y1) * dy) / d, 0, 1), r = BOMBS.smoke.cloud.r * swell('smoke', c.left) * .8; return Math.hypot(x1 + dx * t - c.x, y1 + dy * t - c.y) < r; });
+}
+/** Two people on the same side. Everyone is on their own when nobody has a team. */
+export const mates = (a, b) => !!a.team && a.team === b.team;
+/** How a match between teams is won. time: most knock-outs when the clock ends, first: OUTS knock-outs, round: nobody comes back until one side is out, WINS rounds. */
+export const RULES = ['time', 'first', 'round'], OUTS = 30, WINS = 5, ROUND = 120, REST = 3.5;
+const DROPS = ['uzi', 'uzi', 'magnum', 'magnum', 'smg', 'smg', 'ak', 'ak', 'm4', 'm4', 'shotgun', 'shotgun', 'flame', 'laser', 'mini', 'sniper', 'rocket', 'grenade', 'grenade', 'smoke', 'smoke', 'gas', 'gas', 'cha', 'cha', 'cha', 'cha'], DROPPED = 10; // DROPPED: seconds a gun somebody left behind stays there
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hits = (x, y, hw, hh, s) => x + hw > s.x && x - hw < s.x + s.w && y + hh > s.y && y - hh < s.y + s.h;
@@ -154,6 +171,8 @@ export function offerAt(items, p) {
   return null;
 }
 const atItem = (p, it) => Math.abs(p.x - it.x) <= 34 && Math.abs(p.y - it.y) <= 42;
+/** The throw button as one number: how often it was pressed (0 to 63) and what is in the hand. */
+export const throwOf = (n, kind) => n & 63 | Math.max(0, KINDS.indexOf(kind)) << 6;
 /** One tick of the triggers: which hands fire now (false right, true left). The host uses it for everybody, a guest's phone for its own shots. */
 export function pull(p, fire) {
   const w = WEAPONS[p.gun], out = []; p.hot = w.spin ? clamp((p.hot || 0) + (fire ? DT : -DT * 1.5), 0, w.spin) : 0;
@@ -168,60 +187,64 @@ function muzzle(map, p, a, tip = 26, left) {
   return sees(map, p.x, p.y + GUN_Y, x, y) ? [x, y] : [p.x, p.y + GUN_Y];
 }
 /** The enemy nearly lined up with angle `a` and within reach of the gun: the angle that hits, or null. */
-export function lineUp(map, players, p, gun, a) {
+export function lineUp(map, players, p, gun, a, clouds) {
   let best = .17, to = null; const w = WEAPONS[gun];
   for (const o of players) {
-    if (o.id === p.id || o.dead) continue;
+    if (o.id === p.id || o.dead || mates(o, p)) continue;
     const d = Math.hypot(o.x - p.x, o.y - p.y), t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .7 - p.y - GUN_Y, o.x + o.vx * t * .95 - p.x);
     if (d > rangeOf(gun, g) + 30) continue;
     const diff = Math.abs(angDiff(g, a));
-    if (diff < best && sees(map, p.x, p.y + GUN_Y, o.x, o.y)) { best = diff; to = g; }
+    if (diff < best && sees(map, p.x, p.y + GUN_Y, o.x, o.y) && !hazy(clouds, p.x, p.y + GUN_Y, o.x, o.y)) { best = diff; to = g; }
   }
   return to;
 }
 /** Thumb aiming is rough, so pull the shot most of the way to an enemy that is nearly lined up. */
-function assist(map, players, p, gun, a) { return angDiff(a + angDiff(lineUp(map, players, p, gun, a) ?? a, a) * .7, 0); }
+function assist(map, players, p, gun, a, clouds) { return angDiff(a + angDiff(lineUp(map, players, p, gun, a, clouds) ?? a, a) * .7, 0); }
 /** How much more the player sees through the scope: nothing with a gun in each hand. */
 export const zoomOf = p => p.off ? 1 : WEAPONS[p.gun].zoom;
 /** Where a shot starts and where it goes: [x, y, angle, how the gun is held (see bulletsOf)]. */
-export function aimShot(map, players, p, i, left) {
-  const g = left ? p.off : p.gun, a = Math.round((i.assist ? assist(map, players, p, g, i.aim) : angDiff(i.aim, 0)) * 1000) / 1000;
+export function aimShot(map, players, p, i, left, clouds) {
+  const g = left ? p.off : p.gun, a = Math.round((i.assist ? assist(map, players, p, g, i.aim, clouds) : angDiff(i.aim, 0)) * 1000) / 1000;
   return [...muzzle(map, p, a, WEAPONS[g].tip, left), a, p.off ? left ? 3 : 1 : i.scope && zoomOf(p) > 1 ? 2 : 0];
 }
 
 export class Sim {
-  constructor({ map = 'chhad', seconds = 180 } = {}) {
-    this.map = MAPS[map];
-    this.players = new Map(); this.projs = []; this.events = [];
+  /** rule: one of RULES for a match between two teams (1 red, 2 blue), nothing when everyone plays for themselves. */
+  constructor({ map = 'chhad', seconds = 180, rule = null } = {}) {
+    this.map = MAPS[map]; this.rule = rule; this.wins = [0, 0, 0]; this.last = this.rest = this.round = this.lone = 0; if (rule === 'round') seconds = ROUND; // wins: points of red and blue, last: who won the round before
+    this.players = new Map(); this.projs = []; this.clouds = []; this.events = [];
     this.tick = 0; this.left = seconds * HZ; this.over = false; this.nextId = 1;
     this.items = this.map.items.map(([x, y], n) => ({ n, x, y, k: n % 2 ? null : this.roll(), wait: n % 2 ? 3 + n * .7 : 0 }));
   }
 
   roll() { return DROPS[Math.floor(Math.random() * DROPS.length)]; }
 
-  addPlayer({ id, name, char, bot = false, remote = false }) {
+  addPlayer({ id, name, char, team = 0, bot = false, remote = false, late = false }) {
     const p = {
-      id, name, char, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, jet: false, boost: 0,
-      hp: HEALTH, gun: 'pistol', off: null, alt: null, altoff: null, bombs: 2, cd: 0, cd2: 0, hot: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0,
+      id, name, char, team: this.rule ? team : 0, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, jet: false, boost: 0,
+      hp: HEALTH, gun: 'pistol', off: null, alt: null, altoff: null, cd: 0, cd2: 0, hot: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0, bombs: 2, smokes: 1, gases: 1,
       aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0, takeSeen: 0, bothSeen: 0,
     };
     this.players.set(id, p);
-    this.spawn(p);
+    this.spawn(p, !this.tick); if (late && this.rule === 'round') p.dead = AWAY; // whoever comes in the middle of a round waits for the next one
     return p;
   }
 
   removePlayer(id) { this.players.delete(id); }
 
-  spawn(p) {
+  /** Teams begin a match or a round together, each at its own end of the map; the ends change every round. */
+  ends(p) { const S = [...this.map.spawns].sort((a, b) => a[0] - b[0]), n = Math.max(4, Math.ceil(S.length * .3)); return (p.team === 1) === !(this.round % 2) ? S.slice(0, n) : S.slice(-n); }
+
+  spawn(p, fresh = false) {
     // Farthest-from-enemies wins, with some luck so it is not predictable.
-    let best = -1, at = this.map.spawns[0];
-    for (const s of this.map.spawns) {
+    const spots = fresh && p.team ? this.ends(p) : this.map.spawns; let best = -1, at = spots[0];
+    for (const s of spots) {
       let near = 900;
-      for (const o of this.players.values()) if (o !== p && !o.dead) near = Math.min(near, Math.hypot(o.x - s[0], o.y - s[1]));
+      for (const o of this.players.values()) if (o !== p && !o.dead) { const d = Math.hypot(o.x - s[0], o.y - s[1]); near = Math.min(near, mates(o, p) ? 500 + d * 4 : d); } // beside a friend is fine, on top of one is not
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: HEALTH, boost: 0, gun: 'pistol', off: null, alt: null, altoff: null, hot: 0, bombs: 2, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: HEALTH, boost: 0, gun: 'pistol', off: null, alt: null, altoff: null, hot: 0, bombs: BOMBS.grenade.have, smokes: BOMBS.smoke.have, gases: BOMBS.gas.have, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
@@ -251,8 +274,29 @@ export class Sim {
       this.act(p);
     }
     this.stepProjs();
+    this.stepClouds();
     this.stepItems();
-    if (--this.left <= 0) { this.over = true; this.events.push(['over']); }
+    if (this.rule) this.stepTeams();
+    if (this.rule === 'round') { if (this.rest <= 0 && --this.left <= 0) this.endRound(this.stronger()); } else if (--this.left <= 0) this.end();
+  }
+  end() { if (this.over) return; this.over = true; this.events.push(['over']); }
+  /** Who won: 1 red, 2 blue, 0 nobody. */
+  get winner() { const [, r, b] = this.wins; return r > b ? 1 : b > r ? 2 : 0; }
+
+  side(t) { return [...this.players.values()].filter(p => p.team === t); }
+  stepTeams() {
+    const R = this.side(1), B = this.side(2); this.lone = R.length && B.length ? 0 : this.lone + DT;
+    if (this.lone > 8) { if (R.length || B.length) this.wins[R.length ? 1 : 2] = Math.max(1, this.wins[R.length ? 1 : 2], this.wins[R.length ? 2 : 1] + 1); return this.end(); } // the other side has gone home
+    if (this.rule !== 'round') return;
+    if (this.rest > 0) { this.rest -= DT; if (this.rest <= 0) Math.max(...this.wins) >= WINS ? this.end() : this.newRound(); return; }
+    if (this.lone) return; const r = R.some(p => !p.dead), b = B.some(p => !p.dead); if (!r || !b) this.endRound(r ? 1 : b ? 2 : 0);
+  }
+  /** When a round takes too long: the side with more people left, or else with more life. */
+  stronger() { const f = t => this.side(t).reduce((a, p) => a + (p.dead ? 0 : 1000 + p.hp / this.side(t).length), 0), d = f(1) - f(2); return Math.abs(d) < 1 ? 0 : d > 0 ? 1 : 2; }
+  endRound(t) { if (t) this.wins[t]++; this.last = t; this.rest = REST; this.left = Math.max(this.left, 1); this.events.push(['round', t]); }
+  newRound() {
+    this.round++; this.left = ROUND * HZ; this.projs = []; this.clouds = []; for (const it of this.items) if (it.left > 0) this.leave(it, null); for (const p of this.players.values()) p.dead ||= AWAY;
+    for (const p of this.players.values()) { this.spawn(p, true); p.px = p.x; p.py = p.y; }
   }
 
   stepRemote(p) {
@@ -269,8 +313,7 @@ export class Sim {
 
   act(p) {
     if (p.dead) {
-      p.dead -= DT;
-      if (p.dead <= 0) this.spawn(p);
+      if (this.rule !== 'round') { p.dead -= DT; if (p.dead <= 0) this.spawn(p); }
       p.bombSeen = p.in.bomb; p.actSeen = p.in.act; p.takeSeen = p.in.take; p.bothSeen = p.in.both;
       return;
     }
@@ -282,7 +325,7 @@ export class Sim {
     if (p.in.take !== p.takeSeen) { p.takeSeen = p.in.take; this.take(p); }
     if (p.in.both !== p.bothSeen) { p.bothSeen = p.in.both; this.both(p); }
     for (const left of pull(p, p.in.fire)) this.shoot(p, left);
-    if (p.in.bomb > p.bombSeen) { p.bombSeen = p.in.bomb; if (p.bombs > 0) this.toss(p); }
+    if ((p.in.bomb & 63) !== (p.bombSeen & 63)) { p.bombSeen = p.in.bomb; const k = bombOf(p, KINDS[p.in.bomb >> 6]); if (p[BOMBS[k].key] > 0) this.toss(p, k); }
   }
 
   /** `act` counts the presses of the swap button. */
@@ -304,18 +347,18 @@ export class Sim {
   leave(it, k) { it.k = k || null; it.left = k ? DROPPED : 0; it.wait = 9 + Math.random() * 6; }
 
   shoot(p, left = false) {
-    const g = left ? p.off : p.gun, share = p.off ? PAIR : 1, [x, y, a, how] = aimShot(this.map, this.players.values(), p, p.in, left), seed = this.nextId & 63 | how << 6;
-    for (const [b, v, far] of bulletsOf(g, a, seed)) this.launch({ id: this.nextId++, k: g, by: p.id, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: far / v, share });
+    const g = left ? p.off : p.gun, share = p.off ? PAIR : 1, [x, y, a, how] = aimShot(this.map, this.players.values(), p, p.in, left, this.clouds), seed = this.nextId & 63 | how << 6;
+    for (const [b, v, far] of bulletsOf(g, a, seed)) this.launch({ id: this.nextId++, k: g, by: p.id, team: p.team, x, y, vx: Math.cos(b) * v, vy: Math.sin(b) * v, life: far / v, share });
     this.events.push(['shot', p.id, g, R(x), R(y), R(a * 1000), seed]); p.shield = 0;
   }
 
   /** A shot fired by somebody who is just climbing through a thin floor gets out of it first. */
   launch(q) { q.px = q.x; q.py = q.y; q.all = q.life; q.in = this.map.solids.find(s => s.one && holds(s, q.x, q.y)); this.projs.push(q); }
 
-  toss(p) {
+  toss(p, k) {
     const a = p.aim, [x, y] = muzzle(this.map, p, a);
-    p.bombs--; p.shield = 0;
-    this.launch({ id: this.nextId++, k: 'grenade', by: p.id, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE });
+    p[BOMBS[k].key]--; p.shield = 0;
+    this.launch({ id: this.nextId++, k, by: p.id, team: p.team, x, y, vx: Math.cos(a) * BOMB.speed + p.vx * .3, vy: Math.sin(a) * BOMB.speed - 120, life: BOMB_FUSE });
     this.events.push(['toss', p.id]);
   }
 
@@ -326,7 +369,7 @@ export class Sim {
   }
 
   stepProj(q) {
-    const w = q.k === 'grenade' ? BOMB : WEAPONS[q.k];
+    const w = BOMBS[q.k] || WEAPONS[q.k];
     if (q.life < 1e-6) { this.pop(q, w); return false; }
     const dt = Math.min(DT, q.life); q.life -= dt; q.px = q.x; q.py = q.y; // the last step is a short one, so the range is exact
     q.vy += (w.grav || 0) * DT;
@@ -339,14 +382,14 @@ export class Sim {
         const s = this.map.solids.find(s => s !== q.in && hits(q.x, q.y, w.r * .6, w.r * .6, s));
         if (!s) continue;
         q[ax] -= q[v] * h; // back out of the wall, so a blast belongs to the side it was shot from
-        if (q.k !== 'grenade') { this.pop(q, w); return false; }
+        if (!BOMBS[q.k]) { this.pop(q, w); return false; }
         q[v] *= -.45;
         if (ax === 'y') q.vx *= .75;
       }
       if (q.in && !hits(q.x, q.y, w.r, w.r, q.in)) q.in = null;
       if (q.x < 0 || q.x > this.map.w || q.y < -500 || q.y > this.map.h) return false;
       for (const o of this.players.values()) {
-        if (o.dead || o.id === q.by || q.past?.includes(o.id)) continue;
+        if (o.dead || o.id === q.by || mates(o, q) || q.past?.includes(o.id)) continue; // everything goes past people of the own side
         if (!hits(q.x, q.y, w.r, w.r, { x: o.x - HW, y: o.y - HEAD_TOP, w: HW * 2, h: HEAD_TOP + HH })) continue;
         if (w.dmg) {
           const s = Math.hypot(q.vx, q.vy) || 1;
@@ -362,10 +405,11 @@ export class Sim {
   }
 
   pop(q, w, direct) {
+    if (w.cloud) { this.clouds.push({ id: q.id, k: q.k, by: q.by, team: q.team, x: R(q.x), y: R(q.y), left: w.cloud.life, wait: .3 }); if (this.clouds.length > CLOUDS) this.clouds.shift(); this.events.push(['cloud', q.k, R(q.x), R(q.y)]); return; }
     if (!w.boom) return; // every phone draws bullets and their sparks itself, from the shot
     this.events.push(['boom', q.k, R(q.x), R(q.y)]);
     for (const o of this.players.values()) {
-      if (o.dead) continue;
+      if (o.dead || (mates(o, q) && o.id !== q.by)) continue;
       const dx = o.x - q.x, dy = o.y - q.y, d = Math.hypot(dx, dy);
       if (d > w.boom.r + 14 || (o !== direct && !sees(this.map, q.x, q.y, o.x, o.y) && !sees(this.map, q.x, q.y, o.x, o.y - 28))) continue;
       const f = 1 - .65 * clamp(d / w.boom.r, 0, 1), self = o.id === q.by ? .4 : 1;
@@ -374,15 +418,26 @@ export class Sim {
     }
   }
 
+  /** Who coughs in this gas: everybody it can drift to, but not through walls and floors, and not the friends of whoever threw it. */
+  gassed(o, c) { const g = BOMBS.gas.cloud; return !o.dead && (o.id === c.by || !mates(o, c)) && Math.hypot(o.x - c.x, o.y - c.y) < g.r * swell('gas', c.left) + 8 && (sees(this.map, c.x, c.y, o.x, o.y) || sees(this.map, c.x, c.y, o.x, o.y - 22)); }
+  stepClouds() {
+    for (const c of this.clouds) {
+      c.left -= DT; if (c.k !== 'gas' || (c.wait -= DT) > 0) continue; c.wait += GASP;
+      for (const o of this.players.values()) if (this.gassed(o, c)) this.hurt(o, BOMBS.gas.cloud.dmg * (o.id === c.by ? .4 : 1), c.by, 'gas', 0, 0);
+    }
+    this.clouds = this.clouds.filter(c => c.left > 0);
+  }
+
   hurt(o, dmg, by, k, kx, ky, head = false) {
-    if (o.shield > 0 || o.dead) return;
+    if (o.shield > 0 || o.dead || this.rest > 0) return;
     o.vx += kx; o.vy += ky; o.boost = Math.max(o.boost, Math.abs(ky));
     o.hp -= dmg; o.calm = 0;
     this.events.push(['hit', o.id, by, R(dmg), R(o.x), R(o.y), head ? 1 : 0]);
     if (o.hp > 0) return;
-    o.hp = 0; o.dead = RESPAWN; o.falls++;
-    const p = this.players.get(by);
+    o.hp = 0; o.dead = this.rule === 'round' ? AWAY : RESPAWN; o.falls++;
+    const p = this.players.get(by), t = o.team ? 3 - o.team : 0;
     if (p && p !== o) p.score++;
+    if (t && this.rule !== 'round' && by !== o.id) { this.wins[t]++; if (this.rule === 'first' && this.wins[t] >= OUTS) this.end(); }
     this.events.push(['ko', o.id, by, k, R(o.x), R(o.y), R(o.vx), R(o.vy), head ? 1 : 0]);
   }
 
@@ -393,7 +448,7 @@ export class Sim {
       for (const p of this.players.values()) {
         if (p.dead || !atItem(p, it)) continue;
         if (it.k === 'cha') { if (p.hp >= HEALTH) continue; p.hp = Math.min(HEALTH, p.hp + HEALTH * .6); }
-        else if (it.k === 'grenade') { if (p.bombs >= 5) continue; p.bombs = Math.min(5, p.bombs + 2); }
+        else if (BOMBS[it.k]) { const b = BOMBS[it.k]; if (p[b.key] >= b.max) continue; p[b.key] = Math.min(b.max, p[b.key] + b.more); }
         else {
           if (p.alt || p.gun === it.k || p.off === it.k) continue; // with two guns nothing changes by itself: see take() and both()
           if (p.off) p.alt = it.k; // both hands are full: onto the back
@@ -410,9 +465,11 @@ export class Sim {
     return {
       t: 's', k: this.tick, l: this.left,
       p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), lifeLeft(p), p.gun, p.bombs, p.score, p.falls,
-        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0, p.off || 0, p.altoff || 0]),
-      q: this.projs.filter(q => q.k === 'rocket' || q.k === 'grenade').map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
+        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0, p.off || 0, p.altoff || 0, p.smokes, p.gases]),
+      q: this.projs.filter(q => q.k === 'rocket' || BOMBS[q.k]).map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),
+      c: this.clouds.map(c => [c.id, c.k, c.x, c.y, Math.ceil(c.left * 10)]),
+      w: [this.wins[1], this.wins[2], this.last, Math.ceil(Math.max(0, this.rest) * 10)],
       e: events,
     };
   }

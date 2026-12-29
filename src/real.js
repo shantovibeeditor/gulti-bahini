@@ -2,7 +2,7 @@
 // If a picture is missing or still loading, callers fall back to the drawn cartoon look.
 import { TAU, disc, drawChar, drawGun, drawItem, drawProj, drawBoma } from './art.js';
 import { goodFace } from './session.js';
-import { RUN } from './sim.js';
+import { RUN, reach } from './sim.js';
 import { HEADW, HEADH, CHIN, FACEH, unpackHead } from './toon.js';
 
 const FILES = import.meta.glob('./real/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -114,18 +114,18 @@ export function drawPortrait(c, i, size, head) {
 }
 
 // ---------- weapons and pickups ----------
-const prop = (c, n, s = 1) => { c.save(); c.scale(s, s); c.drawImage(pics.props, n * 176, 0, 176, 96, -22, -12, 44, 24); c.restore(); }; // 0 rocket, 1 tea, 2 grenade
+const prop = (c, n, s = 1) => { c.save(); c.scale(s, s); c.drawImage(pics.props, n * 176, 0, 176, 96, -22, -12, 44, 24); c.restore(); }, CAN = { grenade: 2, smoke: 3, gas: 4 }; // 0 rocket, 1 tea, then what can be thrown
 /** A gun drawn as an icon: centred on 0,0 and `w` wide. */
 export function gun(c, k, w) { const [a, b] = SPAN[k] || SPAN.pistol, q = Math.min(w / (b - a), w / 34); c.save(); c.scale(q, q); c.translate(-(a + b) / 2, k === 'rocket' ? 3 : 1); people() ? gunPic(c, k) : drawGun(c, k); c.restore(); }
-export function boma(c, t = 0) { if (!people()) return drawBoma(c, t); prop(c, 2, 1.05); if ((t * 12 | 0) % 2) { disc(c, 0, -13, 3.4); c.fillStyle = 'rgba(255,90,40,.95)'; c.fill(); } }
+export function boma(c, t = 0, k = 'grenade') { if (!people()) return drawBoma(c, t, k); prop(c, CAN[k] || 2, 1.05); if ((t * 12 | 0) % 2) { disc(c, 0, -13, 3.4); c.fillStyle = 'rgba(255,90,40,.95)'; c.fill(); } }
 const iconWide = k => { const [a, b] = SPAN[k] || SPAN.pistol; return Math.min(58, 6 + (b - a) * 1.33); };
 export function item(c, k, t) {
   if (!people()) return drawItem(c, k, t);
   if (k === 'cha') { prop(c, 1, 1.15); c.lineCap = 'round'; for (const x of [-3, 3]) { c.beginPath(); c.moveTo(x, -15); c.quadraticCurveTo(x + 4, -19, x + Math.sin(t * 4 + x) * 2, -25); c.lineWidth = 2.4; c.strokeStyle = 'rgba(255,255,255,.55)'; c.stroke(); } }
-  else if (k === 'grenade') prop(c, 2, 1.3); else { c.save(); c.rotate(-.14); gun(c, k, iconWide(k)); c.restore(); }
+  else if (CAN[k]) prop(c, CAN[k], 1.3); else { c.save(); c.rotate(-.14); gun(c, k, iconWide(k)); c.restore(); }
 }
 export function proj(c, k, vx, vy, t, id) {
-  if (k === 'grenade' || (k === 'rocket' && !people())) return people() ? (c.rotate(t * 9), boma(c, t)) : drawProj(c, k, vx, vy, t, id);
+  if (CAN[k] || (k === 'rocket' && !people())) return people() ? (c.rotate(t * 9), boma(c, t, k)) : drawProj(c, k, vx, vy, t, id);
   if (k === 'rocket') { c.rotate(Math.atan2(vy, vx)); c.save(); c.globalCompositeOperation = 'lighter'; const L = 24 + Math.random() * 16, g = c.createLinearGradient(-12, 0, -12 - L, 0); g.addColorStop(0, 'rgba(255,240,190,.95)'); g.addColorStop(.4, 'rgba(255,150,40,.7)'); g.addColorStop(1, 'rgba(255,80,10,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(-12, -3); c.lineTo(-12 - L, 0); c.lineTo(-12, 3); c.fill(); c.restore(); prop(c, 0, 1); return; }
 }
 /** Bullets: a bright head with a tail that fades out behind it, painted once and then only stretched. Drawn from 0,0 (the head) towards the left. */
@@ -142,6 +142,16 @@ export function bullet(c, k, len) {
 export function fire(c, x, y, q, r) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, (1 - q) * 1.6) * .55; soft(c, q < .22 ? '#ffe9a8' : q < .6 ? '#ff9a2e' : '#d0421a', x, y, r); c.restore(); if (q > .55) { c.globalAlpha = (1 - q) * .5; soft(c, '#4a4340', x, y - 5, r * .9); c.globalAlpha = 1; } }
 /** A laser beam from 0,0 to the right, q from 0 (fresh) to 1 (gone). */
 export function beam(c, len, q) { c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round'; for (const [w, col] of [[15, 'rgba(20,120,255,.28)'], [7, 'rgba(60,200,255,.6)'], [2.6, '#eaffff']]) { c.globalAlpha = 1 - q; c.lineWidth = w * (1 - q * .7); c.strokeStyle = col; c.beginPath(); c.moveTo(0, 0); c.lineTo(len, 0); c.stroke(); } c.restore(); }
+/** The puffs a cloud is made of: around its middle, but never behind a wall or a floor. The same on every phone. */
+export function puffsOf(map, x, y, R, id) {
+  const out = []; for (let i = 0; i < 17; i++) { const a = i * 2.4 + id, far = R * .72 * Math.sqrt((i + .4) / 17), d = Math.min(far, Math.max(0, reach(map, x, y - 6, a, far + 26) - 26)); out.push([Math.cos(a) * d, Math.sin(a) * d - 6, R * (.58 + .1 * Math.sin(i * 5 + id)), i]); }
+  return out;
+}
+const HAZE = { smoke: ['#cfcfcc', '#b4b6b8', '#e4e3df'], gas: ['#8fbf2f', '#6d9c22', '#c3d94a'] };
+/** One cloud of smoke or gas. size: 0 to 1, clear: how much one can see through it. */
+export function haze(c, k, x, y, puffs, size, a, t) {
+  for (const [dx, dy, r, i] of puffs) { c.globalAlpha = a; soft(c, HAZE[k][i % 3], x + dx * size + Math.sin(t * .9 + i * 2) * 5, y + dy * size + Math.cos(t * .7 + i * 3) * 4, r * (.45 + .55 * size)); } c.globalAlpha = 1;
+}
 const softs = new Map();
 /** Soft round puff in a colour, instead of a hard disc. */
 export function soft(c, col, x, y, r) { let s = softs.get(col); if (!s) { s = document.createElement('canvas'); s.width = s.height = 64; const q = s.getContext('2d'), g = q.createRadialGradient(32, 32, 2, 32, 32, 32); g.addColorStop(0, col); g.addColorStop(.45, col); g.addColorStop(1, 'transparent'); q.globalAlpha = .9; q.fillStyle = g; q.fillRect(0, 0, 64, 64); q.globalCompositeOperation = 'destination-in'; const m = q.createRadialGradient(32, 32, 0, 32, 32, 32); m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(.4, 'rgba(0,0,0,.7)'); m.addColorStop(1, 'rgba(0,0,0,0)'); q.globalAlpha = 1; q.fillStyle = m; q.fillRect(0, 0, 64, 64); softs.set(col, s); } c.drawImage(s, x - r, y - r, r * 2, r * 2); }
