@@ -25,12 +25,17 @@ const KIND = {
   rock: `float ly=fbm(vec2(q.x*.012,q.y*.05)+3.); h=fbm(q*.11)*2.6+fbm(vec2(q.x*.04,q.y*.32))*1.8; col=mix(col*.62,col*1.22,ly)*(.72+.5*fbm(q*.16)); col=mix(col,vec3(.16,.14,.12),smoothstep(.6,.72,fbm(vec2(q.x*.07,q.y*.03)+9.))*.45); float mo=smoothstep(.3,.7,wN.y+.75*(fbm(q*.045+5.)-.42)); col=mix(col,vec3(.24,.3,.07)*(.65+.8*vn(q*.7)),mo); h+=mo*vn(q*1.1)*1.6; rough=.95;`,
   moss: `h=fbm(q*.35)*2.4+vn(q*1.4)*.9; float dry=smoothstep(.42,.7,fbm(q*.017+3.)); col=mix(col,vec3(.5,.44,.1),dry*.5); col*=.72+.34*vn(q*.55)+.3*fbm(q*.05); rough=1.;`,
   blade: `float v=clamp(fbm(wP.xz*.02+3.)*1.5-.3,0.,1.); col=mix(col,vec3(.55,.47,.1),v*.45)*(.85+.4*h21(floor(wP.xz*.4))); rough=.9;`,
-  soil: `h=fbm(q*.2)*2.2; col*=.55+.8*fbm(q*.07); col=mix(col,vec3(.5,.46,.4)*(.7+.5*vn(q*.3)),smoothstep(.62,.68,vn(q*.085))*.8); rough=1.;`,
+  soil: `h=fbm(q*.2)*2.2; col*=.55+.8*fbm(q*.07); col*=.8+.45*smoothstep(.35,.7,fbm(vec2(q.x*.006,q.y*.05)+5.)); float pb=smoothstep(.8,.84,vn(q*.16)); col=mix(col,vec3(.46,.41,.35)*(.7+.5*vn(q*.4)),pb*.55); h+=pb*1.6; rough=1.;`,
   path: `h=fbm(q*.3)*.8; col*=.8+.4*fbm(q*.08); rough=1.;`,
   tile: `h=vn(wP.xy*.9)*.3; col*=.62+.7*h21(floor(vec2(wP.x/7.,wP.y/6.)))*.75+.2*fbm(q*.06); col=mix(col,vec3(.2,.2,.08),smoothstep(.62,.8,fbm(q*.05+4.))*.5); rough=.85;`,
   river: `h=fbm(vec2(q.x*.05,q.y*.02))*1.4+vn(vec2(q.x*.22,q.y*.07))*.5; col=mix(col,vec3(.55,.75,.78),smoothstep(.62,.8,fbm(vec2(q.x*.05,q.y*.013)+4.))*.45); rough=.1;`,
   fall: `float st=fbm(vec2(q.x*.42,q.y*.018)); h=st*3.; col=mix(vec3(.24,.46,.55),vec3(.93,.97,1.),smoothstep(.3,.62,st)); rough=.35;`,
   snow: `h=fbm(q*.03)*7.+fbm(q*.13)*1.6; float sn=smoothstep(.28,.6,wN.y+.5*(fbm(q*.025)-.5)+(wP.y-snowY)*.0022); vec3 rk=mix(vec3(.25,.2,.17),vec3(.5,.43,.37),fbm(vec2(q.x*.02,q.y*.07))); vec3 gr=vec3(.16,.22,.06)*(.6+.8*fbm(q*.08)); rk=mix(rk,gr,smoothstep(snowY-60.,snowY-230.,wP.y+60.*fbm(q*.02))*smoothstep(.2,.55,wN.y+.2)); col=mix(rk,vec3(.93,.95,1.),sn*smoothstep(snowY-90.,snowY+40.,wP.y+90.*(fbm(q*.03)-.5))); rough=.9;`,
+  frost: `h=fbm(q*.12)*2.2+vn(q*.9)*.3; col*=.9+.16*fbm(q*.05); rough=.95;`,
+  ice: `float ly=fbm(vec2(q.x*.012,q.y*.06)+3.); h=fbm(q*.09)*2.2+fbm(vec2(q.x*.05,q.y*.3))*1.4; float cr=smoothstep(.011,.0,abs(fbm(q*.012+11.)-.47))*smoothstep(.4,.6,fbm(q*.01+2.)); col=mix(col*.66,col*1.22,ly)*(.76+.46*fbm(q*.14)); col=mix(col,vec3(.62,.84,1.),cr*.4); float sn=smoothstep(.28,.62,wN.y+.6*(fbm(q*.05+5.)-.45)); col=mix(col,vec3(.86,.92,1.)*(.88+.16*vn(q*.6)),sn); h+=sn*fbm(q*.3)*1.4; rough=mix(.3,.92,sn);`,
+  icewall: `float ly=fbm(vec2(q.x*.01,q.y*.05)+3.); h=fbm(q*.07)*3.+fbm(vec2(q.x*.05,q.y*.22))*1.6; col=mix(col*.62,col*1.3,ly)*(.8+.4*fbm(q*.1)); col=mix(col,vec3(.5,.74,.95),smoothstep(.55,.8,wN.y+.5*(fbm(q*.05+5.)-.5))*.5); rough=.28;`,
+  sand: `float ly=fbm(vec2(q.x*.008,q.y*.11)+3.); h=fbm(q*.16)*1.8+fbm(vec2(q.x*.02,q.y*.34))*2.2; col=mix(col*.66,col*1.2,ly)*(.76+.44*fbm(q*.13)); float up=smoothstep(.35,.7,wN.y+.5*(fbm(q*.04)-.45)); col=mix(col,vec3(.74,.5,.25)*(.84+.28*fbm(q*.1)),up); h=mix(h,sin(wP.x*.3+wP.z*.12+fbm(q*.05)*9.)*.8,up); rough=1.;`,
+  block: `vec2 b=vec2(q.x/46.,q.y/20.); float rw=floor(b.y); b.x+=fract(rw*.5)+.3*h21(vec2(rw,3.)); vec2 f=abs(fract(b)-.5); float j=min(smoothstep(.5,.47,f.x),smoothstep(.5,.43,f.y)); float wear=fbm(q*.09+4.); col*=(.76+.42*h21(floor(b)))*(.72+.56*fbm(q*.17)); col=mix(col*.4,col,j); col=mix(col,col*.62,smoothstep(.56,.74,wear)*.7); h=j*2.4+fbm(q*.3)*1.6; rough=.95;`,
   plain: ``,
 };
 const memo = new Map();

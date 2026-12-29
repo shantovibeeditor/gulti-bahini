@@ -16,7 +16,7 @@ export function landing({ el, btn, isIOS, isAndroid, code, ios, android, playHer
     el('div.title', {}, el('img.app', { src: './icon-192.png', alt: '', width: 84, height: 84 }), el('h1', {}, 'ইকু', el('span', {}, 'বাহিনী')), el('p', {}, 'নিজের মুখে, সবাই মিলে লড়াই')),
     code ? el('div.board.call', {}, el('h2', {}, 'আপনাকে খেলতে ডেকেছে!'), el('p.msg', {}, 'রুম কোড ', el('b', {}, code)), btn('এখনই রুমে ঢুকুন', '', () => join(code)), el('p.tiny', {}, 'ইনস্টল করলে অ্যাপে এই কোড দিয়ে ঢুকবেন।')) : null,
     el('div.stores', {}, both), code ? null : el('button.link', { type: 'button', onclick: playHere }, 'ইনস্টল ছাড়াই ব্রাউজারে খেলুন')),
-  el('div.shots', {}, shot(1, 'ঢাকার ছাদে রকেটের লড়াই'), shot(2, 'নদীর ধারে স্কোপে চোখ'), shot(3, 'ছয় রকম বন্দুক, গ্রেনেড আর জেটপ্যাক')));
+  el('div.shots', {}, shot(1, 'বরফের দেশে রকেটের লড়াই'), shot(2, 'পিরামিডের ভেতরে দুই হাতে দুই বন্দুক'), shot(3, 'ছয়টা ম্যাপ, বারো রকম বন্দুক আর জেটপ্যাক')));
 }
 
 /** QR for people sitting next to you, WhatsApp and a link for everyone else. */

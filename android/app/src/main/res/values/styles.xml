@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Seen beside the camera hole, where the game does not reach -->
+        <item name="android:windowBackground">@color/night</item>
     </style>
 
 

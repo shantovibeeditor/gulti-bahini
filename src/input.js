@@ -4,16 +4,16 @@ import { ease } from './sim.js';
 const REACH = 80 / STICK, WALK = 64 / STICK, OFF = .55, keys = new Set(); // how far a thumb travels for full effect, in stick radii: aiming is finer, moving is at full speed when the knob touches the ring. OFF: no flying, without dropping through a thin floor
 export class Input {
   constructor(cv, toStage) {
-    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false; this.fingers = new Set(); this.homes = null; this.held = {}; this.engine = false; this.rise = this.landed = 0;
+    this.toStage = toStage; this.left = this.right = null; this.aim = 0; this.bombs = this.swaps = this.takes = this.boths = 0; this.scope = false; this.mouse = null; this.touch = matchMedia('(pointer: coarse)').matches; this.buttons = []; this.on = false; this.fingers = new Set(); this.homes = null; this.held = {}; this.engine = false; this.rise = this.landed = 0;
     const o = { passive: false };
     cv.addEventListener('pointerdown', e => this.down(e), o); window.addEventListener('pointermove', e => this.move(e), o);
     for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, e => this.up(e), o);
     for (const n of ['touchstart', 'touchmove', 'contextmenu', 'gesturestart']) cv.addEventListener(n, e => e.preventDefault(), o);
-    window.addEventListener('keydown', e => { if (!this.on || e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyG' || e.code === 'Space')) this.bombs++; if (!e.repeat) { if (e.code === 'KeyQ') this.swaps++; if (e.code === 'KeyF' || e.code === 'ShiftLeft') this.scope = !this.scope; } keys.add(e.code); });
+    window.addEventListener('keydown', e => { if (!this.on || e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyG' || e.code === 'Space')) this.bombs++; if (!e.repeat) { if (e.code === 'KeyQ') this.swaps++; if (e.code === 'KeyR') this.takes++; if (e.code === 'KeyT') this.boths++; if (e.code === 'KeyF' || e.code === 'ShiftLeft') this.scope = !this.scope; } keys.add(e.code); });
     window.addEventListener('keyup', e => keys.delete(e.code)); window.addEventListener('blur', () => this.reset());
   }
   /** New match: the host counts presses from zero again. */
-  fresh() { this.reset(); this.bombs = this.swaps = 0; this.scope = false; }
+  fresh() { this.reset(); this.bombs = this.swaps = this.takes = this.boths = 0; this.scope = false; }
   reset() { keys.clear(); this.left = this.right = null; this.held = {}; this.engine = false; this.rise = 0; if (this.mouse) this.mouse.fire = false; }
   down(e) {
     if (!this.on) return; e.preventDefault();
@@ -56,6 +56,6 @@ export class Input {
     else if (this.touch) { if (this.hold > 0) this.hold--; else if (Math.abs(mx) > .25) { const flat = Math.cos(this.aim) * mx < 0; if (flat || !this.keep) this.aim = mx < 0 ? Math.PI : 0; this.keep = true; } }
     else if (this.mouse && me) { this.aim = Math.atan2(this.mouse.y - me.y, this.mouse.x - me.x); fire = this.mouse.fire; }
     this.firing = fire && !!this.right; if (shoot || shoot2) { fire = true; this.hold = 18; }
-    return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch && S.help, scope: this.scope, act: this.swaps & 255 };
+    return { mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(this.aim * 1000) / 1000, fire, bomb: this.bombs, assist: this.touch && S.help, scope: this.scope, act: this.swaps & 255, take: this.takes & 15, both: this.boths & 15 };
   }
 }

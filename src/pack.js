@@ -1,6 +1,6 @@
 // Squeezes a snapshot into a small byte string for the backup relay, which slows down when it gets too much data.
 // unpack() returns the same shape Sim.snapshot() makes, slightly rounded.
-const GUNS = ['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'grenade', 'cha'];
+const GUNS = ['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'grenade', 'cha']; // at most 15: two of them share a byte
 const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss', 'load']);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -18,12 +18,15 @@ class Rd {
 }
 const turn = a => { const t = a / 100 % (Math.PI * 2); return Math.round((t < 0 ? t + Math.PI * 2 : t) / (Math.PI * 2) * 256) & 255; }, unturn = v => { const a = v / 256 * Math.PI * 2; return Math.round((a > Math.PI ? a - Math.PI * 2 : a) * 100); };
 
+/** Two guns, or nothing, in one byte. */
+const two = (a, b) => (a ? GUNS.indexOf(a) + 1 : 0) | (b ? GUNS.indexOf(b) + 1 : 0) << 4, untwo = v => [v & 15 ? GUNS[(v & 15) - 1] : 0, v >> 4 ? GUNS[(v >> 4) - 1] : 0];
+
 /** ids: roster order shared by both sides, so a player is one byte. */
 export function pack(s, ids) {
   const w = new W(), at = id => { const i = ids.indexOf(id); return i < 0 ? 255 : i; }; w.u24(s.k).u16(s.l);
-  w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u8(GUNS.indexOf(p[7]) | Math.min(p[8], 15) << 4).u8(p[9]).u8(p[10]).u8(p[11]).u8(p[12]).u24(p[13]).u8(p[14] / 4).u8(p[15] ? GUNS.indexOf(p[15]) + 1 : 0); }
+  w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u8(GUNS.indexOf(p[7]) | Math.min(p[8], 15) << 4).u8(p[9]).u8(p[10]).u8(p[11]).u8(p[12]).u24(p[13]).u8(p[14] / 4).u8(two(p[15], p[16])).u8(two(p[17], 0)); }
   const q = s.q.slice(0, 30); w.u8(q.length); for (const a of q) w.u16(a[0] & 65535).u8(GUNS.indexOf(a[1])).u16(a[2]).i16(a[3]).i8(a[4] / 20).i8(a[5] / 20);
-  w.u8(s.i.length); for (let i = 0; i < s.i.length; i += 2) w.u8((s.i[i] ? GUNS.indexOf(s.i[i]) + 1 : 0) | (s.i[i + 1] ? GUNS.indexOf(s.i[i + 1]) + 1 : 0) << 4);
+  w.u8(s.i.length); for (let i = 0; i < s.i.length; i += 2) w.u8(two(s.i[i], s.i[i + 1]));
   const e = s.e.filter(x => KEEP.has(x[0])).slice(-40); w.u8(e.length);
   for (const x of e) {
     if (x[0] === 'shot') w.u8(0).u8(at(x[1])).u8(GUNS.indexOf(x[2])).u16(x[3]).i16(x[4]).i16(x[5]).u8(x[6]);
@@ -38,9 +41,9 @@ export function pack(s, ids) {
 }
 export function unpack(b, ids) {
   const r = new Rd(b), id = () => ids[r.u8()] ?? '?', s = { t: 's', k: r.u24(), l: r.u16(), p: [], q: [], i: [], e: [] };
-  for (let n = r.u8(); n--;) { const p = [id(), r.u16(), r.i16(), r.i16(), r.i16(), unturn(r.u8()), r.u8()], g = r.u8(); p.push(GUNS[g & 15], g >> 4, r.u8(), r.u8(), r.u8(), r.u8(), r.u24(), r.u8() * 4); const alt = r.u8(); p.push(alt ? GUNS[alt - 1] : 0); s.p.push(p); }
+  for (let n = r.u8(); n--;) { const p = [id(), r.u16(), r.i16(), r.i16(), r.i16(), unturn(r.u8()), r.u8()], g = r.u8(); p.push(GUNS[g & 15], g >> 4, r.u8(), r.u8(), r.u8(), r.u8(), r.u24(), r.u8() * 4); p.push(...untwo(r.u8()), untwo(r.u8())[0]); s.p.push(p); }
   for (let n = r.u8(); n--;) s.q.push([r.u16(), GUNS[r.u8()], r.u16(), r.i16(), r.i8() * 20, r.i8() * 20]);
-  const m = r.u8(); for (let i = 0; i < m; i += 2) { const v = r.u8(); s.i.push(v & 15 ? GUNS[(v & 15) - 1] : 0, v >> 4 ? GUNS[(v >> 4) - 1] : 0); } s.i.length = m;
+  const m = r.u8(); for (let i = 0; i < m; i += 2) s.i.push(...untwo(r.u8())); s.i.length = m;
   for (let n = r.u8(); n--;) switch (r.u8()) {
     case 0: s.e.push(['shot', id(), GUNS[r.u8()], r.u16(), r.i16(), r.i16(), r.u8()]); break;
     case 1: s.e.push(['boom', GUNS[r.u8()], r.u16(), r.i16()]); break;
@@ -54,6 +57,6 @@ export function unpack(b, ids) {
   return s;
 }
 
-/** Inputs are consecutive ticks: one sequence number, then 7 bytes each. Moves are exact so prediction still matches. */
-export function packInputs(list) { const w = new W().u24(list[0][0]); for (const a of list) w.i8(a[1]).i8(a[2]).i16(a[3]).u8(a[4] | a[6] << 1 | (a[7] || 0) << 2).u8(a[5] & 255).u8((a[8] || 0) & 255); return Uint8Array.from(w.b); }
-export function unpackInputs(b) { const r = new Rd(b), out = []; let q = r.u24(); while (r.i + 7 <= b.length) { const mx = r.i8(), my = r.i8(), aim = r.i16(), f = r.u8(); out.push([q++, mx, my, aim, f & 1, r.u8(), f >> 1 & 1, f >> 2 & 1, r.u8()]); } return out; }
+/** Inputs are consecutive ticks: one sequence number, then 8 bytes each. Moves are exact so prediction still matches. */
+export function packInputs(list) { const w = new W().u24(list[0][0]); for (const a of list) w.i8(a[1]).i8(a[2]).i16(a[3]).u8(a[4] | a[6] << 1 | (a[7] || 0) << 2).u8(a[5] & 255).u8((a[8] || 0) & 255).u8((a[9] || 0) & 255); return Uint8Array.from(w.b); }
+export function unpackInputs(b) { const r = new Rd(b), out = []; let q = r.u24(); while (r.i + 8 <= b.length) { const mx = r.i8(), my = r.i8(), aim = r.i16(), f = r.u8(); out.push([q++, mx, my, aim, f & 1, r.u8(), f >> 1 & 1, f >> 2 & 1, r.u8(), r.u8()]); } return out; }

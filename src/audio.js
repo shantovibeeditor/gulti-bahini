@@ -27,6 +27,12 @@ const FX = {
   smg: v => shotSound(v * .55, 3200, .08, 240),
   ak: v => shotSound(v * .8, 2200, .15, 150),
   shotgun: v => { shotSound(v * 1.15, 1500, .32, 110); hiss(2600, 3, .04, .22 * v, .34); hiss(1900, 3, .05, .24 * v, .46); },
+  uzi: v => shotSound(v * .5, 3600, .07, 270),
+  magnum: v => { shotSound(v * 1.1, 2400, .26, 120); hiss(900, .7, .35, .14 * v, .05, 'lowpass', 200); },
+  m4: v => shotSound(v * .72, 2900, .11, 180),
+  mini: v => { shotSound(v * .5, 2500, .07, 170); hiss(5200, 6, .03, .08 * v, .02); },
+  flame: v => { hiss(620, .6, .2, .34 * v, 0, 'lowpass', 220); hiss(1500, 1.2, .1, .1 * v, .02); },
+  laser: v => { tone(2100, 260, .24, .26 * v, 'sawtooth'); tone(3200, 700, .12, .14 * v, 'square'); hiss(5200, 2, .1, .2 * v); tone(140, 60, .2, .25 * v); },
   sniper: v => { shotSound(v * 1.25, 3400, .42, 130); hiss(700, .7, .7, .16 * v, .06, 'lowpass', 160); },
   rocket: v => { hiss(420, .8, .7, .6 * v, 0, 'bandpass', 1500); tone(120, 60, .35, .4 * v); },
   load: v => { hiss(3000, 5, .03, .35 * v); hiss(1700, 4, .05, .35 * v, .16); tone(900, 600, .03, .08 * v, 'square', .17); },
@@ -40,7 +46,7 @@ const FX = {
   get: () => { tone(620, 930, .09, .22, 'triangle'); tone(930, 1240, .12, .22, 'triangle', .07); },
   beep: () => tone(660, 660, .12, .25, 'square'), go: () => tone(990, 990, .35, .28, 'square'), tap: () => tone(480, 320, .05, .16, 'triangle'),
 };
-const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'load', 'toss', 'boom']);
+const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'load', 'toss', 'boom']);
 export function play(name, vol = 1) { const k = GUNS.has(name) ? S.vgun : S.vfx; if (ac && sound.on && vol * k > .03 && FX[name]) { const all = out; if (k < 1) { out = ac.createGain(); out.gain.value = k; out.connect(all); } FX[name](vol); out = all; } }
 let jet;
 export function jetSound(on) {

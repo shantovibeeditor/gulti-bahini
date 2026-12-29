@@ -1,22 +1,20 @@
 // Draws one frame: sky, distance, level, players, effects and the on-screen controls.
-import { INK, TAU, CHARS, rr, poly, disc, ink, line, words } from './art.js';
+import { INK, TAU, CHARS, GUNBN, rr, poly, disc, ink, line, words } from './art.js';
 import * as real from './real.js';
-import { paintLevel, paintFar, SKY } from './scenery.js';
 import { play, jetSound } from './audio.js';
 import { S, PARTS, place, corner } from './settings.js';
-import { WEAPONS, GUN_Y, bulletsOf, reach } from './sim.js';
+import { WEAPONS, GUN_Y, bulletsOf, reach, zoomOf, offerAt, canPair, lineUp } from './sim.js';
 
 const FONT = '"Baloo Da 2", sans-serif', VIEW = 470;
 export const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
-const cache = new Map(), PLAIN = new Map([['far', []]]);
-function art(map) { const w = real.world(map.id); if (w) { cache.clear(); return w; } if (!SKY[map.id]) return PLAIN; if (cache.get('id') !== map.id) { cache.clear(); cache.set('id', map.id); cache.set('level', paintLevel(map, 1.25)); cache.set('far', paintFar(map)); } return cache; }
+const KITES = ['#e01e62', '#1f9d55', '#ffd23f', '#f0442b'];
 
 /** Moves v[0] towards `to` like a soft spring: starts gently and stops gently. v[1] is its speed, T roughly the time it takes. */
 function ease(v, to, T, dt) { const w = 2 / T, x = w * dt, e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), d = v[0] - to, q = (v[1] + w * d) * dt; v[1] = (v[1] - w * q) * e; v[0] = to + (d + q) * e; return v[0]; }
 
 export const HAIR = ['#ffffff', '#ffe14d', '#5dff7a', '#53e0ff', '#ff6b5e'];
 export class Renderer {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.kick = new Map(); this.beams = []; this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
 
   /** The stage is always landscape. In portrait the canvas is turned, so rotation lock on the phone does not matter. */
   resize() {
@@ -31,7 +29,7 @@ export class Renderer {
   headOf() { return null; }
   toStage(x, y) { return this.turned ? [y, innerWidth - x, this.W, this.H] : [x, y, this.W, this.H]; }
   toScreen(x, y) { return { x: (x - this.cam.x) * this.zoom, y: (y - this.cam.y) * this.zoom }; }
-  reset() { this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.snap = true; }
+  reset() { this.shots = []; this.beams = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.snap = true; }
 
   bit(o) { if (this.bits.length < 260) this.bits.push({ life: .5, max: o.life || .5, g: 0, r: 4, vx: 0, vy: 0, rot: 0, vr: 0, ...o }); }
   burst(x, y, n, speed, make) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = speed * (.3 + Math.random() * .7); this.bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, ...make(i) }); } }
@@ -42,10 +40,10 @@ export class Renderer {
     for (const e of list) {
       const [n, a, b] = e;
       if (n === 'shot') {
-        const [, , , x, y, an, seed] = e, r = an / 1000, big = b === 'shotgun' || b === 'sniper' || b === 'rocket', back = Math.cos(r) < 0 ? 1 : -1; play(b, vol(x, y) * (a === view.me ? 1 : .55)); this.kick.set(a, big ? 1.6 : 1); this.flash.set(a, 1); if (a === view.me && !view.demo) { if (big) this.shake = Math.min(3, this.shake + 2.2); }
-        this.burst(x, y, big ? 6 : 2, 60, () => ({ vx: Math.cos(r) * 90 + Math.random() * 50 - 25, vy: Math.sin(r) * 90 + Math.random() * 50 - 25, life: big ? .5 : .28, r: big ? 9 : 5, g: -40, col: '#d9d4cc', puff: 1 }));
-        if (b !== 'rocket') for (const [t, v] of bulletsOf(b, r, seed & 127, seed > 127)) { const far = v * WEAPONS[b].life, end = reach(view.map, x, y, t, far); this.shots.push({ k: b, who: a, x, y, a: t, v, d: 0, end, wall: end < far }); }
-        if (b !== 'rocket') this.bit({ x: x - Math.cos(r) * 24, y: y - Math.sin(r) * 24 - 3, vx: back * (70 + Math.random() * 60), vy: -150 - Math.random() * 90, life: .55, r: b === 'shotgun' ? 2.6 : 1.7, g: 900, vr: 22, col: b === 'shotgun' ? '#c23a2a' : '#e3b04b', stick: 1 });
+        const [, , , x, y, an, seed] = e, r = an / 1000, big = ['shotgun', 'sniper', 'rocket', 'laser', 'magnum'].includes(b), hand = seed >> 6 === 3 ? a + '/2' : a, back = Math.cos(r) < 0 ? 1 : -1; play(b, vol(x, y) * (a === view.me ? 1 : .55)); this.kick.set(hand, big ? 1.6 : b === 'flame' ? .25 : 1); this.flash.set(hand, 1); if (a === view.me && !view.demo) { if (big) this.shake = Math.min(3, this.shake + 2.2); }
+        if (b !== 'flame' && b !== 'laser') this.burst(x, y, big ? 6 : 2, 60, () => ({ vx: Math.cos(r) * 90 + Math.random() * 50 - 25, vy: Math.sin(r) * 90 + Math.random() * 50 - 25, life: big ? .5 : .28, r: big ? 9 : 5, g: -40, col: '#d9d4cc', puff: 1 }));
+        if (b !== 'rocket') for (const [t, v, far] of bulletsOf(b, r, seed)) { const end = reach(view.map, x, y, t, far); if (b === 'laser') { this.beams.push({ x, y, a: t, end, t: 0 }); if (end < far) this.spark(x + Math.cos(t) * end, y + Math.sin(t) * end, b); } else this.shots.push({ k: b, who: a, x, y, a: t, v, d: 0, end, far, wall: end < far }); }
+        if (!['rocket', 'flame', 'laser'].includes(b)) this.bit({ x: x - Math.cos(r) * 24, y: y - Math.sin(r) * 24 - 3, vx: back * (70 + Math.random() * 60), vy: -150 - Math.random() * 90, life: .55, r: b === 'shotgun' ? 2.6 : 1.7, g: 900, vr: 22, col: b === 'shotgun' ? '#c23a2a' : '#e3b04b', stick: 1 });
       }
       else if (n === 'toss') { const p = by(a); if (p) play('toss', vol(p.x, p.y)); }
       else if (n === 'load') { const p = by(a); if (p) play('load', vol(p.x, p.y) * (a === view.me ? 1 : .35)); }
@@ -67,13 +65,16 @@ export class Renderer {
 
   /** Sparks and dust where a bullet meets a wall. */
   spark(x, y, k) { this.burst(x, y, k === 'shotgun' ? 1 : 3, 190, () => ({ life: .22, r: 1.3, g: 500, col: '#ffdf9a' })); this.bit({ x, y, vy: -18, life: .4, r: 7, col: '#cdbb9d', puff: 1 }); }
+  /** Laser beams are there at once and fade. */
+  laser(dt) { const c = this.c; this.beams = this.beams.filter(b => { c.save(); c.translate(b.x, b.y); c.rotate(b.a); real.beam(c, b.end, b.t / .2); c.restore(); return (b.t += dt) < .2; }); }
   /** Bullets move on every drawn frame, not only when the rules or the network tick, so they leave the gun in one smooth stream. */
   bullets(view, dt, see) {
     const c = this.c, on = view.players.filter(p => !p.dead); this.shots = this.shots.filter(s => {
       if (s.done) return false; const from = s.d, X = Math.cos(s.a), Y = Math.sin(s.a); s.d = Math.min(s.end, s.d + s.v * dt);
       for (let d = from; d <= s.d + 13; d += 13) { const q = Math.min(d, s.d), x = s.x + X * q, y = s.y + Y * q; if (on.some(p => p.id !== s.who && Math.abs(x - p.x) < 17 && y > p.y - 44 && y < p.y + 27)) { s.d = q; s.done = true; break; } }
       const x = s.x + X * s.d, y = s.y + Y * s.d, len = Math.min(s.d, Math.max(s.k === 'sniper' ? 130 : s.k === 'shotgun' ? 34 : 54, (s.d - from) * 1.15));
-      if (!s.done && s.d >= s.end) { s.done = true; if (s.wall && see(x, y)) this.spark(x, y, s.k); }
+      if (!s.done && s.d >= s.end) { s.done = true; if (s.wall && s.k !== 'flame' && see(x, y)) this.spark(x, y, s.k); }
+      if (s.k === 'flame') { if (see(x, y, 60)) for (let k = 0; k < 4; k++) { const d = s.d - k * 8, q = d / s.far; if (d > 0) real.fire(c, s.x + X * d, s.y + Y * d + Math.sin(d * .2 + s.a * 40) * 3 * q, q, 8 + 27 * q); } return true; } // puffs close enough together to look like one flame
       if (len > 1 && see(x, y, 140)) { c.save(); c.translate(x, y); c.rotate(s.a); c.globalAlpha = s.wall ? 1 : Math.min(1, (s.end - s.d) / 90 + .05); real.bullet(c, s.k, len); c.restore(); } return true;
     });
   }
@@ -87,10 +88,10 @@ export class Renderer {
   }
 
   frame(view, dt, input) {
-    const { c, W, H } = this, map = view.map, A = art(map), pic = !(A instanceof Map), me = view.players.find(p => p.id === view.me); this.t += dt;
+    const { c, W, H } = this, map = view.map, A = real.world(map.id), pic = !!A, me = view.players.find(p => p.id === view.me); this.t += dt;
     this.slow = this.slow * .97 + (dt > .037 ? 1 : 0) * .03; if (!S.q && !S.fps && this.slow > .55 && this.q > 1.1 && this.t > 4) { this.q = Math.max(1, this.q - .35); this.slow = 0; this.resize(); }
     // camera
-    const far = input?.scope && me && !me.dead && !view.demo ? WEAPONS[me.gun].zoom : 1, snap = this.snap, f = snap ? 1 : 1 - Math.exp(-dt * 13); this.snap = false;
+    const far = input?.scope && me && !me.dead && !view.demo ? zoomOf(me) : 1, snap = this.snap, f = snap ? 1 : 1 - Math.exp(-dt * 13); this.snap = false;
     const tall = Math.min(map.h, VIEW / S.zoom * far); if (snap) this.view = [tall, 0]; this.vh = ease(this.view, tall, .4, dt); const Z = this.zoom = H / this.vh, VH = this.vh, VW = W / Z;
     let tx = map.w / 2, ty = map.h / 2;
     if (view.demo) { tx = map.w / 2 + Math.sin(this.t * .09) * (map.w / 2 - VW / 2); ty = map.h * .5 + VH / 2 - 260 + Math.sin(this.t * .13) * 160; }
@@ -104,32 +105,23 @@ export class Renderer {
     mid.x = VW > map.w ? map.w / 2 : Math.max(VW / 2, Math.min(map.w - VW / 2, mid.x)); mid.y = Math.max(VH / 2 - 90, Math.min(map.h - VH / 2, mid.y)); this.cam.x = mid.x - VW / 2; this.cam.y = mid.y - VH / 2;
     const cx = this.cam.x + (Math.sin(this.t * 61) + Math.sin(this.t * 43)) * .25 * this.shake, cy = this.cam.y + (Math.sin(this.t * 53 + 1) + Math.sin(this.t * 37)) * .25 * this.shake, D = this.dpr;
     // sky
-    const sky = SKY[map.id] || SKY.gram, drop = map.h - VH - cy; c.setTransform(D, 0, 0, D, 0, 0); c.imageSmoothingQuality = 'medium';
-    if (pic) { this.skyKey = ''; c.fillStyle = '#e9cfa2'; c.fillRect(0, 0, W, H); c.setTransform(D * Z, 0, 0, D * Z, 0, 0); c.lineJoin = c.lineCap = 'round'; real.drawSky(c, A, VW, VH); real.drawFar(c, A, cx, drop, VW, VH); this.kites(sky, cx, drop, true); c.save(); c.translate(-cx, -cy); real.waterBack(c, A, map); c.restore(); real.drawLevel(c, A, map, cx, cy, VW, VH); }
-    else {
-    if (this.skyKey !== map.id + H) { this.skyKey = map.id + H; this.sky = c.createLinearGradient(0, 0, 0, H); sky.stops.forEach((s, i) => this.sky.addColorStop([0, .38, .74, 1][i], s)); } c.fillStyle = this.sky; c.fillRect(0, 0, W, H);
-    c.setTransform(D * Z, 0, 0, D * Z, 0, 0); c.lineJoin = c.lineCap = 'round'; const sx = VW * .68 - cx * .03, sy = 205 + drop * .06;
-    c.save(); c.translate(sx, sy); c.rotate(this.t * .02); c.fillStyle = sky.ray; c.beginPath(); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; c.moveTo(0, 0); c.lineTo(Math.cos(a) * 1100, Math.sin(a) * 1100); c.lineTo(Math.cos(a + .19) * 1100, Math.sin(a + .19) * 1100); } c.fill(); c.restore(); disc(c, sx, sy, 62); ink(c, sky.sun, 0);
-    for (const L of A.get('far')) { const w = L.cv.width, y = VH - L.cv.height + drop * L.f - L.y; for (let x = -(((cx * L.f) % w) + w) % w; x < VW; x += w) c.drawImage(L.cv, x, y); }
-    this.kites(sky, cx, drop);
-    // level (only the visible part)
-    // a map that only exists as baked pictures: plain blocks until they have loaded
-    if (A === PLAIN) { c.save(); c.translate(-cx, -cy); for (const s of map.solids) { c.fillStyle = '#7d6a52'; c.fillRect(s.x, s.y, s.w, s.h || 8); c.fillStyle = '#7f9a34'; c.fillRect(s.x, s.y, s.w, 6); } c.restore(); }
-    else {
-    const lv = A.get('level'), k = 1.25, x0 = Math.max(0, cx), y0 = Math.max(0, cy), x1 = Math.min(map.w, cx + VW), y1 = Math.min(map.h, cy + VH); c.drawImage(lv, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, x0 - cx, y0 - cy, x1 - x0, y1 - y0);
-    } }
-    c.translate(-cx, -cy); if (pic) real.waterfall(c, map.id, this.t); const see = (x, y, m = 90) => x > cx - m && x < cx + VW + m && y > cy - m && y < cy + VH + m;
+    const drop = map.h - VH - cy; c.setTransform(D, 0, 0, D, 0, 0); c.imageSmoothingQuality = 'medium'; c.fillStyle = '#e9cfa2'; c.fillRect(0, 0, W, H); c.setTransform(D * Z, 0, 0, D * Z, 0, 0); c.lineJoin = c.lineCap = 'round';
+    if (pic) { real.drawSky(c, A, VW, VH); real.drawFar(c, A, cx, drop, VW, VH); this.kites(cx, drop); c.save(); c.translate(-cx, -cy); real.waterBack(c, A, map); c.restore(); real.drawLevel(c, A, map, cx, cy, VW, VH); }
+    else { c.save(); c.translate(-cx, -cy); for (const s of map.solids) { c.fillStyle = s.one ? '#a5794a' : '#7d6a52'; c.fillRect(s.x, s.y, s.w, s.h); } c.restore(); } // plain blocks until the pictures have loaded
+    c.translate(-cx, -cy); if (pic) { real.waterEdge(c, A, map, this.t); real.waterfall(c, map.id, this.t); } const see = (x, y, m = 90) => x > cx - m && x < cx + VW + m && y > cy - m && y < cy + VH + m;
 
     for (const it of view.items) if (it.k && see(it.x, it.y)) { const y = it.y + Math.sin(this.t * 2.6 + it.n) * 4 - 4; disc(c, it.x, y, 25); c.fillStyle = 'rgba(255,243,196,.4)'; c.fill(); c.setLineDash([9, 7]); c.lineDashOffset = -this.t * 16; c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.setLineDash([]); c.save(); c.translate(it.x, y); real.item(c, it.k, this.t); c.restore(); }
     let mine = false;
     for (const q of view.players) {
-      if (q.dead) { this.look.delete(q.id); continue; } const p = this.pose(q, dt), wk = (this.walk.get(p.id) || 0) + Math.abs(p.vx) * dt / 15; this.walk.set(p.id, wk); const kick = Math.max(0, (this.kick.get(p.id) || 0) - dt * 9), ou = Math.max(0, (this.ouch.get(p.id) || 0) - dt); const fl = Math.max(0, (this.flash.get(p.id) || 0) - dt * 14); this.kick.set(p.id, kick); this.ouch.set(p.id, ou); this.flash.set(p.id, fl);
+      if (q.dead) { this.look.delete(q.id); continue; } const p = this.pose(q, dt), wk = (this.walk.get(p.id) || 0) + Math.abs(p.vx) * dt / 15; this.walk.set(p.id, wk); const kick = Math.max(0, (this.kick.get(p.id) || 0) - dt * 9), ou = Math.max(0, (this.ouch.get(p.id) || 0) - dt); const fl = Math.max(0, (this.flash.get(p.id) || 0) - dt * 14); this.kick.set(p.id, kick); this.ouch.set(p.id, ou); this.flash.set(p.id, fl); const L = p.id + '/2', kick2 = Math.max(0, (this.kick.get(L) || 0) - dt * 9), fl2 = Math.max(0, (this.flash.get(L) || 0) - dt * 14); if (p.off) { this.kick.set(L, kick2); this.flash.set(L, fl2); }
       if (p.id === view.me) mine = p.jet; if (p.jet && Math.random() < .6) this.bit({ x: p.x - Math.cos(p.aim) * 12, y: p.y + 20, vx: Math.random() * 40 - 20, vy: 90 + Math.random() * 60, life: .5, r: 9, col: '#cfcac4', puff: 1 }); if (!see(p.x, p.y)) continue;
       if (p.shield) { disc(c, p.x, p.y - 10, 46); c.fillStyle = `rgba(255,243,166,${.16 + .1 * Math.sin(this.t * 14)})`; c.fill(); c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.8)'; c.stroke(); }
-      c.save(); c.translate(p.x, p.y); real.drawPerson(c, p.char, { aim: p.aim, turn: p.turn, dir: p.dir, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, hurt: ou > 0, walk: wk, kick, flash: fl, head: this.headOf(p.id) }); c.restore(); this.tag(p, p.id === view.me);
+      c.save(); c.translate(p.x, p.y); real.drawPerson(c, p.char, { aim: p.aim, turn: p.turn, dir: p.dir, vx: p.vx, vy: p.vy, ground: p.ground, jet: p.jet, t: this.t, gun: p.gun, off: p.off, kick2, flash2: fl2, hurt: ou > 0, walk: wk, kick, flash: fl, head: this.headOf(p.id) }); c.restore(); this.tag(p, p.id === view.me);
     }
     if (!view.demo) jetSound(mine);
-    this.bullets(view, dt, see);
+    this.bullets(view, dt, see); this.laser(dt);
+    // the gun on the ground I stand at: its name, and on a computer the keys
+    const deal = this.deal = me && !me.dead && !view.demo && !(view.count > 0) ? offerAt(view.items, me) : null; if (deal) { const keys = input.touch ? '' : [deal.take && 'R: নিন', deal.both && 'T: দুই হাতে'].filter(Boolean).join('   '); this.text(GUNBN[deal.k], me.x, me.y + 42, 15, '#fff', INK); if (keys) this.text(keys, me.x, me.y + 60, 13, '#ffe14d', INK); }
     for (const q of view.projs) if (see(q.x, q.y)) { if (q.k === 'rocket') this.bit({ x: q.x - q.vx * .02, y: q.y - q.vy * .02, vx: Math.random() * 20 - 10, vy: Math.random() * 20 - 14, life: .7, r: 11, col: '#bdb6ae', puff: 1 }); c.save(); c.translate(q.x, q.y); real.proj(c, q.k, q.vx, q.vy, this.t, q.id); c.restore(); }
     // knocked-out players tumble off the screen
     this.dolls = this.dolls.filter(d => { d.t += dt; d.vy += 1300 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.vr * dt; if (d.t > 1.9) return false; c.save(); c.translate(d.x, d.y); c.rotate(d.rot); c.globalAlpha = Math.min(1, (1.9 - d.t) * 3); real.drawPerson(c, d.i, { aim: d.vx < 0 ? Math.PI : 0, vx: 0, vy: d.vy, t: this.t, dead: true, walk: 0, head: this.headOf(d.id) }); c.restore(); return true; });
@@ -143,12 +135,12 @@ export class Renderer {
     this.pops = this.pops.filter(p => {
       p.t += dt; if (p.text) { if (p.t > .8) return false; c.globalAlpha = Math.min(1, (.8 - p.t) * 4); this.text(p.text, p.x, p.y - p.t * 55, p.big ? 25 : 18, p.col, INK); c.globalAlpha = 1; return true; } if (p.t > .42) return false; real.blast(c, p.x, p.y, p.t / .42, p.R); return true;
     });
-    if (pic) { c.translate(cx, cy); real.leaves(c, map.id, this.t, cx, cy, VW, VH); c.translate(-cx, -cy); }
+    if (pic) { c.translate(cx, cy); real.wind(c, map, this.t, cx, cy, VW, VH); c.translate(-cx, -cy); }
     if (!view.demo) this.hud(view, me, input, dt);
   }
 
-  /** Paper kites; plain paper without outlines in the realistic look. */
-  kites(sky, cx, drop, soft) { const c = this.c, lw = soft ? 0 : 1; sky.kites.forEach((k, i) => { const x = ((i * 610 + this.t * 9 - cx * .35) % 2400 + 2400) % 2400 - 200, y = 70 + (i * 97) % 210 + Math.sin(this.t * .9 + i * 2) * 22 + drop * .16; c.save(); c.translate(x, y); c.beginPath(); c.moveTo(0, 18); c.quadraticCurveTo(-40, 120, -150, 260); c.lineWidth = 1.2; c.strokeStyle = 'rgba(42,16,48,.35)'; c.stroke(); c.rotate(Math.sin(this.t * 1.6 + i) * .25 + .3); poly(c, 0, -20, 17, 0, 0, 20, -17, 0); ink(c, k, 2.2 * lw); poly(c, 0, -20, 17, 0, 0, 0); ink(c, 'rgba(255,255,255,.35)', 0); poly(c, 0, 20, -6, 31, 6, 31); ink(c, '#fff3d6', 1.8 * lw); c.restore(); }); }
+  /** Paper kites far away in the sky. */
+  kites(cx, drop) { const c = this.c; KITES.forEach((k, i) => { const x = ((i * 610 + this.t * 9 - cx * .35) % 2400 + 2400) % 2400 - 200, y = 70 + (i * 97) % 210 + Math.sin(this.t * .9 + i * 2) * 22 + drop * .16; c.save(); c.translate(x, y); c.beginPath(); c.moveTo(0, 18); c.quadraticCurveTo(-40, 120, -150, 260); c.lineWidth = 1.2; c.strokeStyle = 'rgba(42,16,48,.35)'; c.stroke(); c.rotate(Math.sin(this.t * 1.6 + i) * .25 + .3); poly(c, 0, -20, 17, 0, 0, 20, -17, 0); ink(c, k, 0); poly(c, 0, -20, 17, 0, 0, 0); ink(c, 'rgba(255,255,255,.35)', 0); poly(c, 0, 20, -6, 31, 6, 31); ink(c, '#fff3d6', 0); c.restore(); }); }
 
   text(s, x, y, size, fill, edge, align, max) { words(this.c, s, x, y, size, fill, edge, align, max); }
   tag(p, me) { const c = this.c, y = p.y - 66, col = CHARS[p.char % CHARS.length].tag; if (S.names) this.text(p.name, p.x, y - 9, 16, me ? '#ffe14d' : '#fff', INK, 'center', 130); rr(c, p.x - 23, y + 1, 46, 7, 3.5); ink(c, INK, 0); if (p.hp > 0) { rr(c, p.x - 21.5, y + 2.5, 43 * Math.max(.09, p.hp / 100), 4, 2); ink(c, p.hp > 55 ? '#58d364' : p.hp > 25 ? '#ffc61a' : '#ff4a3d', 0); } }
@@ -176,7 +168,7 @@ export class Renderer {
       part('hp', see => {
         this.plate(-88, -28, 176, 56); c.save(); rr(c, -83, -23, 46, 46, 8); c.fillStyle = '#ffe0a8'; c.fill(); c.clip(); c.translate(-83, -23); if (me.dead) see(.45); real.drawPortrait(c, me.char, 46, this.headOf(me.id)); c.restore();
         const v = me.hp / 100; rr(c, -30, -18, 110, 14, 7); c.fillStyle = 'rgba(255,255,255,.2)'; c.fill(); if (v > .02) { rr(c, -30, -18, Math.max(14, 110 * v), 14, 7); c.fillStyle = me.hp > 55 ? '#58d364' : me.hp > 25 ? '#ffc61a' : '#ff4a3d'; c.fill(); }
-        c.save(); c.translate(-10, 13); real.gun(c, me.gun, 38); c.restore(); this.text('∞', 21, 13, 19, '#ffe14d', null); c.save(); c.translate(54, 13); c.scale(.68, .68); real.boma(c, 0); c.restore(); this.text(bn(me.bombs), 72, 14, 15, '#fff', null);
+        if (me.off) for (const [k, x, y] of [[me.off, -4, 9], [me.gun, -14, 16]]) { c.save(); c.translate(x, y); real.gun(c, k, 26); c.restore(); } else { c.save(); c.translate(-10, 13); real.gun(c, me.gun, 38); c.restore(); } this.text('∞', 21, 13, 19, '#ffe14d', null); c.save(); c.translate(54, 13); c.scale(.68, .68); real.boma(c, 0); c.restore(); this.text(bn(me.bombs), 72, 14, 15, '#fff', null);
       });
       part('map', () => this.radar(view, me));
     }
@@ -195,9 +187,9 @@ export class Renderer {
     if (this.mark > 0) { const q = 9 + (this.mark > 1 ? 4 : 0), m = this.mouseAt(input, me); this.mark -= dt * 6; if (m) { c.globalAlpha = Math.min(1, this.mark * 2); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) line(c, this.mark > 1 ? '#ffb01f' : '#fff', 2.6, m.x / u + a * 4, m.y / u + b * 4, m.x / u + a * q, m.y / u + b * q); c.globalAlpha = 1; } }
     if (this.praise?.t > 0) { this.praise.t -= dt; const q = Math.min(1, this.praise.t * 3); c.globalAlpha = q; this.text(this.praise.s, W / 2, H * .24 - (1.6 - this.praise.t) * 8, 27, '#ffd23f', INK); c.globalAlpha = 1; }
     if (view.note) this.text(view.note, W / 2, H * .2, 18, '#fff', INK, 'center', W * .8);
-    // aim: a crosshair, and dark edges with a finer cross while looking through the scope
-    const zoomed = input.scope && me && !me.dead && WEAPONS[me.gun].zoom > 1, m = me && !me.dead && !edit && !(view.count > 0) ? this.mouseAt(input, me) : null;
-    if (m) { const x = m.x / u, y = m.y / u, n = S.hairk, g = zoomed ? 5 : 8 * n, L = zoomed ? 22 : 7 * n; c.globalAlpha = .85; for (const [w, col] of [[3.4 * n, 'rgba(20,10,20,.55)'], [1.5 * n, zoomed && !S.hair ? '#ff5a4a' : HAIR[S.hair]]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
+    // aim: a crosshair (in another colour when a shot would reach somebody), and dark edges with a finer cross while looking through the scope
+    const zoomed = input.scope && me && !me.dead && zoomOf(me) > 1, m = me && !me.dead && !edit && !(view.count > 0) ? this.mouseAt(input, me) : null;
+    if (m) { const x = m.x / u, y = m.y / u, n = S.hairk, lock = lineUp(view.map, view.players, me, me.gun, me.aim) !== null, g = zoomed ? 5 : 8 * n, L = zoomed ? 22 : 7 * n; c.globalAlpha = .85; for (const [w, col] of [[3.4 * n, 'rgba(20,10,20,.55)'], [1.5 * n, lock || (zoomed && !S.hair) ? S.hair === 4 ? '#ffe14d' : '#ff5a4a' : HAIR[S.hair]]]) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, col, w, x + a * g, y + b * g, x + a * (g + L), y + b * (g + L)); if (zoomed) { disc(c, x, y, 1.7); c.fillStyle = '#ff5a4a'; c.fill(); disc(c, x, y, 27); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.7)'; c.stroke(); } c.globalAlpha = 1; }
     if (zoomed) { const g = c.createRadialGradient(W / 2, H / 2, H * .5, W / 2, H / 2, W * .62); g.addColorStop(0, 'rgba(10,6,12,0)'); g.addColorStop(1, 'rgba(10,6,12,.5)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
     // controls
     if (!touch) return; const mid = id => { const p = place(id, W, H, s, u); return { x: p.x * u, y: p.y * u, r: p.w / 2 * p.k * u, o: p.o }; }; input.homes = { left: mid('move'), right: mid('fire') };
@@ -205,8 +197,12 @@ export class Renderer {
     const spot = me && this.toScreen(me.x, me.y), veil = id => { const p = place(id, W, H, s, u); return spot && !edit && Math.hypot(spot.x / u - p.x, spot.y / u - p.y) < 60 + p.w * p.k / 2 ? .45 : 1; };
     if (me) {
       const small = (id, on, tap, draw) => part(id, (see, p) => { see((on || edit ? .92 : .38) * veil(id)); disc(c, 0, 0, p.w / 2); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = '#fff3d6'; c.stroke(); draw(); }, tap);
-      small('scope', WEAPONS[me.gun].zoom > 1, () => { input.scope = !input.scope; }, () => { const q = input.scope ? '#ffd23f' : '#fff'; disc(c, 0, 0, 9); c.lineWidth = 2; c.strokeStyle = q; c.stroke(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, q, 2, a * 4, b * 4, a * 13, b * 13); });
-      small('swap', !!me.alt, () => { input.swaps++; }, () => real.gun(c, me.alt || 'pistol', 32));
+      small('scope', zoomOf(me) > 1, () => { input.scope = !input.scope; }, () => { const q = input.scope ? '#ffd23f' : '#fff'; disc(c, 0, 0, 9); c.lineWidth = 2; c.strokeStyle = q; c.stroke(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(c, q, 2, a * 4, b * 4, a * 13, b * 13); });
+      small('swap', !!me.alt, () => { input.swaps++; }, () => { if (!me.altoff) return real.gun(c, me.alt || 'pistol', 32); for (const [k, x, y] of [[me.altoff, 4, -6], [me.alt, -4, 6]]) { c.save(); c.translate(x, y); real.gun(c, k, 25); c.restore(); } });
+      // only there while there is something to take, or while two small guns can be held together or apart
+      const deal = edit ? { k: 'ak', take: true, both: true } : this.deal, pair = me.dead || view.count > 0 ? 0 : canPair(me), offer = (id, r, col, tap, draw, label) => part(id, see => { see(.96 * veil(id)); disc(c, 0, 0, r); c.fillStyle = 'rgba(42,16,48,.86)'; c.fill(); c.lineWidth = 3.4; c.strokeStyle = col; c.stroke(); c.save(); c.translate(0, -5); draw(); c.restore(); this.text(label, 0, r - 11.5, r * .42, col, null, 'center', r * 1.45); }, tap);
+      if (deal?.take) offer('take', 26, '#ffd23f', () => { input.takes++; }, () => real.gun(c, deal.k, 40), 'নিন');
+      if (deal?.both || pair) { const k = deal?.both ? edit ? 'uzi' : deal.k : me.off || me.alt, down = !deal?.both && pair < 0; offer('both', 24, down ? '#fff3d6' : '#5dff7a', () => { input.boths++; }, () => { if (down) return real.gun(c, me.gun, 30); for (const [g, x, y] of [[k, 4, -5], [edit ? 'pistol' : me.gun, -4, 4]]) { c.save(); c.translate(x, y); real.gun(c, g, 26); c.restore(); } }, down ? 'এক হাতে' : 'দুই হাতে'); }
     }
     part('bomb', see => { see((me?.bombs ? .95 : .4) * veil('bomb')); disc(c, 0, 0, 25); c.fillStyle = '#ffd23f'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff3d6'; c.stroke(); c.translate(0, 1); c.scale(1.25, 1.25); real.boma(c, 0); }, () => input.bombs++);
     /** A button that works for as long as it is held. */

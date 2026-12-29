@@ -1,12 +1,12 @@
 // Computer players: walk a coarse grid path to a goal, then aim and shoot.
-import { blocked, sees, angDiff, clamp, WEAPONS, DT, HH, GUN_Y, lifeLeft } from './sim.js';
+import { blocked, sees, angDiff, clamp, WEAPONS, DT, HW, HH, GUN_Y, lifeLeft, rangeOf, offerAt, canPair } from './sim.js';
 
 const C = 40;
-const LEVELS = [
-  { err: .26, duty: .35, range: 420, turn: 3.5, bomb: .1 },
-  { err: .13, duty: .6, range: 560, turn: 6, bomb: .25 },
-  { err: .05, duty: .92, range: 720, turn: 11, bomb: .5 },
-];
+/** Every computer player is equally strong, always. err: how far the aim wanders, duty: share of the time the trigger is down, wait: seconds before it notices someone. */
+const L = { err: .36, duty: .28, range: 380, turn: 2.8, bomb: .06, wait: .6 };
+/** How much a computer player likes a gun. */
+const RANK = { pistol: 0, uzi: 2, magnum: 2, smg: 3, shotgun: 3, flame: 3, ak: 4, m4: 4, sniper: 4, laser: 5, mini: 5, rocket: 5 };
+const mine = (p, k) => p.gun === k || p.off === k || p.alt === k, wants = (p, k) => !mine(p, k) && (!p.alt || RANK[k] > RANK[p.gun]);
 const grids = new Map();
 function gridOf(map) {
   let g = grids.get(map.id);
@@ -17,18 +17,16 @@ function gridOf(map) {
   }
   return g;
 }
-function cellNear(g, x, y) {
-  const cx = clamp(Math.floor(x / C), 0, g.w - 1), cy = clamp(Math.floor(y / C), 0, g.h - 1);
-  for (let r = 0; r < 4; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-    const a = cx + dx, b = cy + dy;
-    if (a >= 0 && b >= 0 && a < g.w && b < g.h && !g.wall[b * g.w + a]) return b * g.w + a;
-  }
-  return cy * g.w + cx;
+/** The cell to start or end in: the own one, or beside a wall the closest one the body can really slide to. */
+function cellNear(map, g, x, y) {
+  const cx = clamp(Math.floor(x / C), 0, g.w - 1), cy = clamp(Math.floor(y / C), 0, g.h - 1); if (!g.wall[cy * g.w + cx]) return cy * g.w + cx;
+  const near = []; for (let b = Math.max(0, cy - 3); b <= Math.min(g.h - 1, cy + 3); b++) for (let a = Math.max(0, cx - 3); a <= Math.min(g.w - 1, cx + 3); a++) if (!g.wall[b * g.w + a]) near.push([Math.hypot((a + .5) * C - x, (b + .5) * C - y), b * g.w + a, (a + .5) * C, (b + .5) * C]);
+  near.sort((a, b) => a[0] - b[0]); const free = ([d, , a, b]) => { for (let q = 8; q < d; q += 8) if (blocked(map, x + (a - x) * q / d, y + (b - y) * q / d, HW - 3, HH - 3)) return false; return true; }; return (near.find(free) || near[0] || [0, cy * g.w + cx])[1];
 }
 const MOVES = [[1, 0, 1], [-1, 0, 1], [0, 1, .8], [0, -1, 1.5], [1, 1, 1.3], [-1, 1, 1.3], [1, -1, 1.8], [-1, -1, 1.8]];
 
 export function findPath(map, x1, y1, x2, y2) {
-  const g = gridOf(map), from = cellNear(g, x1, y1), to = cellNear(g, x2, y2);
+  const g = gridOf(map), from = cellNear(map, g, x1, y1), to = cellNear(map, g, x2, y2);
   const cost = new Float32Array(g.w * g.h).fill(Infinity), prev = new Int32Array(g.w * g.h).fill(-1);
   const tx = to % g.w, ty = Math.floor(to / g.w), buckets = [];
   const push = (c, f) => { const k = Math.floor(f); (buckets[k] ||= []).push(c); };
@@ -50,8 +48,8 @@ export function findPath(map, x1, y1, x2, y2) {
 }
 
 export function think(p, sim) {
-  const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
-  const L = LEVELS[sim.level], out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: m.bombs, assist: false, scope: true, act: 0 };
+  const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, act: 0, take: 0, both: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
+  const out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: m.bombs, assist: false, scope: true, act: m.act, take: m.take, both: m.both };
   if (p.dead) { m.path = []; m.t = 0; return out; }
 
   let foe = null, fd = Infinity;
@@ -63,20 +61,25 @@ export function think(p, sim) {
   m.last = foe?.id;
   const clear = foe && sees(sim.map, p.x, p.y + GUN_Y, foe.x, foe.y);
 
+  m.seen = clear ? Math.min(9, (m.seen || 0) + DT) : 0;
+
   m.t -= DT;
   if (m.t <= 0) {
     m.t = .45 + Math.random() * .35;
     let gx = foe?.x ?? sim.map.w / 2, gy = foe?.y ?? 300;
+    const spot = offerAt(sim.items, p), reach = rangeOf(p.gun);
+    if (spot?.take && wants(p, spot.k)) m.take = m.take + 1 & 15; 
+    else if (p.alt && clear && (fd > reach && rangeOf(p.alt) > reach || fd < 150 && ['sniper', 'rocket'].includes(p.gun) && !['sniper', 'rocket'].includes(p.alt))) m.act = m.act + 1 & 255;
     const life = lifeLeft(p); let item = null, id = life < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
     for (const it of sim.items) {
-      if (!it.k || p.gun === it.k || p.alt === it.k || (it.k === 'cha' && life > 70) || (life < 45 && it.k !== 'cha')) continue;
+      if (!it.k || (WEAPONS[it.k] && !wants(p, it.k)) || (it.k === 'cha' && life > 70) || (life < 45 && it.k !== 'cha')) continue;
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
     if (item) { gx = item.x; gy = item.y; }
-    else if (clear && fd < (p.gun === 'sniper' ? 520 : 340)) { // keep some distance and keep moving
+    else if (clear && fd < reach * .75) { // keep some distance and keep moving
       if (Math.random() < .35) m.side = -m.side;
-      const gap = p.gun === 'shotgun' ? 130 : p.gun === 'sniper' ? 420 : 260;
+      const gap = clamp(reach * .55, 90, 420);
       gx = clamp(foe.x + m.side * gap, 40, sim.map.w - 40); gy = clamp(foe.y - 60 - Math.random() * 120, 60, sim.map.h - 90);
     }
     if (Math.hypot(p.x - m.lx, p.y - m.ly) < 14) m.stuck++; else m.stuck = 0;
@@ -90,7 +93,7 @@ export function think(p, sim) {
   const wp = m.path[0];
   if (wp) {
     const dx = wp[0] - p.x, dy = wp[1] - p.y;
-    if (Math.abs(dx) > 7) out.mx = clamp(dx / 26, -1, 1);
+    if (Math.abs(dx) > (Math.abs(dy) > 14 ? 1.5 : 7)) out.mx = clamp(dx / 26, -1, 1); // straight under or over a hole before going through it, or a shoulder catches the edge
     const rise = dy < -14 || (dy < 12 && p.vy > 60 && !p.ground);
     if (rise) out.my = -1;
     else if (dy > 30 && Math.abs(dx) < 30) out.my = 1;
@@ -107,7 +110,7 @@ export function think(p, sim) {
     m.burst -= DT;
     if (m.burst <= 0) { m.fire = Math.random() < L.duty; m.burst = .3 + Math.random() * .5; if (clear && m.fire && p.bombs && fd > 170 && fd < 430 && Math.random() < L.bomb * .5) m.bombs++; }
     out.aim = m.aim; out.bomb = m.bombs;
-    out.fire = clear && m.fire && fd < Math.min(L.range * (p.gun === 'sniper' ? 1.5 : 1), w.speed * w.life * .95) && Math.abs(angDiff(want, m.aim)) < .3 && !(p.gun === 'rocket' && fd < 150);
+    out.fire = clear && m.seen > L.wait && m.fire && fd < Math.min(L.range * (p.gun === 'sniper' ? 1.5 : 1), rangeOf(p.gun, want) * .97) && Math.abs(angDiff(want, m.aim)) < .3 && !(p.gun === 'rocket' && fd < 150);
   }
   return out;
 }

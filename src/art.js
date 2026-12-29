@@ -140,6 +140,8 @@ export function drawChar(c, i, s) {
 }
 const clampv = v => Math.max(-1.2, Math.min(1.2, v));
 
+/** What the guns are called. */
+export const GUNBN = { pistol: 'পিস্তল', uzi: 'উজি', magnum: 'ম্যাগনাম', smg: 'এসএমজি', ak: 'একে রাইফেল', m4: 'এম৪ রাইফেল', shotgun: 'শটগান', mini: 'মিনিগান', flame: 'আগুনের বন্দুক', laser: 'লেজার', sniper: 'স্নাইপার', rocket: 'রকেট লঞ্চার' };
 /** Simple shapes for the guns and pickups. The game normally shows the baked pictures (real.js); these only appear if those cannot load. */
 const SHAPE = { pistol: [[8, -4, 17, 4], [9, -1, 4, 8]], smg: [[3, -4, 20, 5], [23, -3, 6, 3], [9, 1, 4, 7], [16, 1, 3, 10], [-6, -4, 9, 2]], ak: [[4, -3, 28, 5], [32, -2, 9, 2], [-11, -1, 15, 5], [16, 2, 5, 9], [9, 2, 3, 6]], shotgun: [[4, -4, 36, 3], [16, -1, 11, 4], [-12, -2, 16, 5], [8, 1, 3, 6]], sniper: [[-12, -2, 32, 5], [20, -3, 30, 2], [6, -9, 16, 3], [8, 3, 3, 6]], rocket: [[-6, -8, 42, 7], [36, -7, 9, 5], [10, -1, 4, 7], [19, -1, 3, 6]] };
 export function drawGun(c, k) { for (const [x, y, w, h] of SHAPE[k] || SHAPE.pistol) { rr(c, x, y, w, h, 1.4); ink(c, '#4a505a', 1.6); } }
