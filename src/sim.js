@@ -59,6 +59,9 @@ export function hazy(clouds, x1, y1, x2, y2) {
 export const mates = (a, b) => !!a.team && a.team === b.team;
 /** How a match between teams is won. time: most knock-outs when the clock ends, first: OUTS knock-outs, round: nobody comes back until one side is out, WINS rounds. */
 export const RULES = ['time', 'first', 'round'], OUTS = 30, WINS = 5, ROUND = 120, REST = 3.5;
+/** Helping up: in a team match somebody who runs out of life while a mate is still standing lies on the ground for DOWN seconds. A mate who stays beside them for HELP seconds gets them up again with the share BACK of a full life.
+ *  Every hit takes time away (TOUGH damage takes all of it), except in the first GRACE seconds, so that one burst does not do both. CRAWL: how fast they can still move, as a share of walking. */
+export const DOWN = 10, HELP = 2.5, BACK = .4, TOUGH = 100, GRACE = .6, CRAWL = .3;
 const DROPS = ['uzi', 'uzi', 'magnum', 'magnum', 'smg', 'smg', 'ak', 'ak', 'm4', 'm4', 'shotgun', 'shotgun', 'flame', 'laser', 'mini', 'sniper', 'rocket', 'grenade', 'grenade', 'smoke', 'smoke', 'gas', 'gas', 'cha', 'cha', 'cha', 'cha'], DROPPED = 10; // DROPPED: seconds a gun somebody left behind stays there
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -67,7 +70,8 @@ export const blocked = (map, x, y, hw = HW, hh = HH) => map.solids.some(s => !s.
 
 /** Moves one player for one tick. Must stay free of outside state so host and client agree. */
 export function stepBody(p, i, map) {
-  p.jet = p.ground ? i.my < LIFT : p.jet ? (i.mx !== 0 || i.my !== 0) && i.my < CUT : i.my < LIFT_AIR || (Math.abs(i.mx) > .3 && i.my < .35 && p.vy > CATCH);
+  if (p.down) i = { mx: i.mx * CRAWL, my: 0 };
+  p.jet = p.down ? false : p.ground ? i.my < LIFT : p.jet ? (i.mx !== 0 || i.my !== 0) && i.my < CUT : i.my < LIFT_AIR || (Math.abs(i.mx) > .3 && i.my < .35 && p.vy > CATCH);
   const acc = (p.ground ? 800 : 560) * DT; // about a seventh of a second to full speed: soft, but it still stops where you want
   p.vx += clamp(i.mx * (p.jet ? FLY : RUN) - p.vx, -acc, acc);
   if (p.jet) {
@@ -156,6 +160,15 @@ export function bulletsOf(gun, a, seed) {
 export const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 export const idle = () => ({ mx: 0, my: 0, aim: 0, fire: false, bomb: 0, assist: false, scope: false, act: 0, take: 0, both: 0 });
 const R = Math.round;
+/** Still in the game and on their feet. */
+export const stands = p => !p.dead && !p.down;
+/** Where bullets hit somebody: from the feet up to over the head, or low and long while they lie on the ground. */
+export const bodyOf = p => p.down ? { x: p.x - 28, y: p.y + HH - 27, w: 56, h: 27 } : { x: p.x - HW, y: p.y - HEAD_TOP, w: HW * 2, h: HEAD_TOP + HH };
+/** The mate who is helping `o` up: the closest one standing right beside them, or null. */
+export function helperOf(map, players, o) {
+  let near = 60, best = null; for (const p of players) { if (p.id === o.id || !mates(p, o) || !stands(p) || Math.abs(p.y - o.y) > 46) continue; const d = Math.abs(p.x - o.x); if (d < near && sees(map, p.x, p.y, o.x, o.y)) { near = d; best = p; } }
+  return best;
+}
 const one = k => !!WEAPONS[k]?.one;
 /** What a player carries: `gun` in the hands with `off` in the left one (small guns only), and `alt` with `altoff` on the back. */
 export function swapGuns(p) { if (!p.alt) return false; [p.gun, p.alt, p.off, p.altoff] = [p.alt, p.gun, p.altoff || null, p.off || null]; p.cd = Math.max(p.cd || 0, .28); return true; }
@@ -190,7 +203,7 @@ function muzzle(map, p, a, tip = 26, left) {
 export function lineUp(map, players, p, gun, a, clouds) {
   let best = .17, to = null; const w = WEAPONS[gun];
   for (const o of players) {
-    if (o.id === p.id || o.dead || mates(o, p)) continue;
+    if (o.id === p.id || !stands(o) || mates(o, p)) continue;
     const d = Math.hypot(o.x - p.x, o.y - p.y), t = d / w.speed, g = Math.atan2(o.y + o.vy * t * .7 - p.y - GUN_Y, o.x + o.vx * t * .95 - p.x);
     if (d > rangeOf(gun, g) + 30) continue;
     const diff = Math.abs(angDiff(g, a));
@@ -222,7 +235,7 @@ export class Sim {
   addPlayer({ id, name, char, team = 0, bot = false, remote = false, late = false }) {
     const p = {
       id, name, char, team: this.rule ? team : 0, bot, remote, x: 0, y: 0, vx: 0, vy: 0, ground: false, jet: false, boost: 0,
-      hp: HEALTH, gun: 'pistol', off: null, alt: null, altoff: null, cd: 0, cd2: 0, hot: 0, score: 0, falls: 0, dead: 0, shield: SHIELD, calm: 0, bombs: 2, smokes: 1, gases: 1,
+      hp: HEALTH, gun: 'pistol', off: null, alt: null, altoff: null, cd: 0, cd2: 0, hot: 0, score: 0, falls: 0, dead: 0, down: 0, up: 0, fell: 0, by: 0, with: 0, shield: SHIELD, calm: 0, bombs: 2, smokes: 1, gases: 1,
       aim: 0, in: idle(), queue: [], ack: 0, starve: 0, bombSeen: 0, actSeen: 0, takeSeen: 0, bothSeen: 0,
     };
     this.players.set(id, p);
@@ -244,7 +257,7 @@ export class Sim {
       const v = near + Math.random() * 350;
       if (v > best) { best = v; at = s; }
     }
-    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: HEALTH, boost: 0, gun: 'pistol', off: null, alt: null, altoff: null, hot: 0, bombs: BOMBS.grenade.have, smokes: BOMBS.smoke.have, gases: BOMBS.gas.have, dead: 0, shield: SHIELD, cd: .2, calm: 0 });
+    Object.assign(p, { x: at[0], y: at[1], px: at[0], py: at[1], vx: 0, vy: 0, jet: false, hp: HEALTH, boost: 0, gun: 'pistol', off: null, alt: null, altoff: null, hot: 0, bombs: BOMBS.grenade.have, smokes: BOMBS.smoke.have, gases: BOMBS.gas.have, dead: 0, down: 0, up: 0, fell: 0, shield: SHIELD, cd: .2, calm: 0 });
     this.events.push(['spawn', p.id, R(p.x), R(p.y)]);
   }
 
@@ -289,10 +302,11 @@ export class Sim {
     if (this.lone > 8) { if (R.length || B.length) this.wins[R.length ? 1 : 2] = Math.max(1, this.wins[R.length ? 1 : 2], this.wins[R.length ? 2 : 1] + 1); return this.end(); } // the other side has gone home
     if (this.rule !== 'round') return;
     if (this.rest > 0) { this.rest -= DT; if (this.rest <= 0) Math.max(...this.wins) >= WINS ? this.end() : this.newRound(); return; }
+    for (const S of [R, B]) if (!S.some(stands)) for (const p of S) if (p.down) this.ko(p, p.by, p.with); // nobody left who could help
     if (this.lone) return; const r = R.some(p => !p.dead), b = B.some(p => !p.dead); if (!r || !b) this.endRound(r ? 1 : b ? 2 : 0);
   }
   /** When a round takes too long: the side with more people left, or else with more life. */
-  stronger() { const f = t => this.side(t).reduce((a, p) => a + (p.dead ? 0 : 1000 + p.hp / this.side(t).length), 0), d = f(1) - f(2); return Math.abs(d) < 1 ? 0 : d > 0 ? 1 : 2; }
+  stronger() { const f = t => this.side(t).reduce((a, p) => a + (p.dead ? 0 : p.down ? 500 : 1000 + p.hp / this.side(t).length), 0), d = f(1) - f(2); return Math.abs(d) < 1 ? 0 : d > 0 ? 1 : 2; }
   endRound(t) { if (t) this.wins[t]++; this.last = t; this.rest = REST; this.left = Math.max(this.left, 1); this.events.push(['round', t]); }
   newRound() {
     this.round++; this.left = ROUND * HZ; this.projs = []; this.clouds = []; for (const it of this.items) if (it.left > 0) this.leave(it, null); for (const p of this.players.values()) p.dead ||= AWAY;
@@ -318,6 +332,7 @@ export class Sim {
       return;
     }
     p.aim = p.in.aim;
+    if (p.down) return this.lie(p);
     p.shield = Math.max(0, p.shield - DT);
     p.calm += DT;
     if (p.calm > 5 && p.hp < HEALTH) p.hp = Math.min(HEALTH, p.hp + HEALTH * .07 * DT);
@@ -326,6 +341,14 @@ export class Sim {
     if (p.in.both !== p.bothSeen) { p.bothSeen = p.in.both; this.both(p); }
     for (const left of pull(p, p.in.fire)) this.shoot(p, left);
     if ((p.in.bomb & 63) !== (p.bombSeen & 63)) { p.bombSeen = p.in.bomb; const k = bombOf(p, KINDS[p.in.bomb >> 6]); if (p[BOMBS[k].key] > 0) this.toss(p, k); }
+  }
+
+  /** On the ground: time runs, unless a mate is helping. The button that takes guns gives up, so nobody has to wait; in a round that would only hurt the own side. */
+  lie(p) {
+    const quit = p.in.take !== p.takeSeen; p.bombSeen = p.in.bomb; p.actSeen = p.in.act; p.takeSeen = p.in.take; p.bothSeen = p.in.both; if (this.rest > 0) return;
+    const h = helperOf(this.map, this.players.values(), p); p.fell += DT; if (quit && !h && p.fell > GRACE && this.rule !== 'round') return this.ko(p, p.by, p.with);
+    if (!h) { p.up = Math.max(0, p.up - DT / HELP); p.down -= DT; if (p.down <= 0) this.ko(p, p.by, p.with); return; }
+    p.up += DT / HELP; if (p.up < 1) return; Object.assign(p, { down: 0, up: 0, fell: 0, hp: HEALTH * BACK, shield: 1.5, calm: 0, hot: 0, cd: .2 }); this.events.push(['up', p.id, h.id]);
   }
 
   /** `act` counts the presses of the swap button. */
@@ -390,10 +413,10 @@ export class Sim {
       if (q.x < 0 || q.x > this.map.w || q.y < -500 || q.y > this.map.h) return false;
       for (const o of this.players.values()) {
         if (o.dead || o.id === q.by || mates(o, q) || q.past?.includes(o.id)) continue; // everything goes past people of the own side
-        if (!hits(q.x, q.y, w.r, w.r, { x: o.x - HW, y: o.y - HEAD_TOP, w: HW * 2, h: HEAD_TOP + HH })) continue;
+        if (!hits(q.x, q.y, w.r, w.r, bodyOf(o))) continue;
         if (w.dmg) {
           const s = Math.hypot(q.vx, q.vy) || 1;
-          const head = q.y < o.y - NECK && !w.boom;
+          const head = !o.down && q.y < o.y - NECK && !w.boom;
           this.hurt(o, w.dmg * (q.share || 1) * (head ? HEADSHOT : 1) * (w.keep || w.boom ? 1 : fade(1 - q.life / q.all)), q.by, q.k, q.vx / s * w.knock, q.vy / s * w.knock * .6, head);
         }
         if (w.pierce) { (q.past ||= []).push(o.id); continue; }
@@ -429,12 +452,19 @@ export class Sim {
   }
 
   hurt(o, dmg, by, k, kx, ky, head = false) {
-    if (o.shield > 0 || o.dead || this.rest > 0) return;
-    o.vx += kx; o.vy += ky; o.boost = Math.max(o.boost, Math.abs(ky));
-    o.hp -= dmg; o.calm = 0;
+    if (o.shield > 0 || o.dead || this.rest > 0 || (o.down && o.fell < GRACE)) return;
+    if (!o.down) { o.vx += kx; o.vy += ky; o.boost = Math.max(o.boost, Math.abs(ky)); o.hp -= dmg; }
+    o.calm = 0;
     this.events.push(['hit', o.id, by, R(dmg), R(o.x), R(o.y), head ? 1 : 0]);
-    if (o.hp > 0) return;
-    o.hp = 0; o.dead = this.rule === 'round' ? AWAY : RESPAWN; o.falls++;
+    if (o.down) { o.down -= dmg * DOWN / TOUGH; if (o.down <= 0) this.ko(o, by, k, head); return; }
+    if (o.hp > 0) return; o.hp = 0; o.by = 0;
+    if (!this.side(o.team).some(p => p !== o && mates(p, o) && stands(p))) return this.ko(o, by, k, head);
+    Object.assign(o, { down: DOWN, up: 0, fell: 0, by, with: k, jet: false, hot: 0 }); this.events.push(['down', o.id, by, k, R(o.x), R(o.y), head ? 1 : 0]);
+  }
+  /** Out of the game until the next start. The point belongs to whoever brought them down first. */
+  ko(o, by, k, head = false) {
+    if (o.down && o.by !== o.id && this.players.has(o.by)) { by = o.by; k = o.with; }
+    o.hp = o.down = o.up = o.fell = 0; o.dead = this.rule === 'round' ? AWAY : RESPAWN; o.falls++;
     const p = this.players.get(by), t = o.team ? 3 - o.team : 0;
     if (p && p !== o) p.score++;
     if (t && this.rule !== 'round' && by !== o.id) { this.wins[t]++; if (this.rule === 'first' && this.wins[t] >= OUTS) this.end(); }
@@ -446,7 +476,7 @@ export class Sim {
       if (!it.k) { it.wait -= DT; if (it.wait <= 0) it.k = this.roll(); continue; }
       if (it.left > 0) { it.left -= DT; if (it.left <= 0) { this.leave(it, null); it.wait = 2; continue; } }
       for (const p of this.players.values()) {
-        if (p.dead || !atItem(p, it)) continue;
+        if (!stands(p) || !atItem(p, it)) continue;
         if (it.k === 'cha') { if (p.hp >= HEALTH) continue; p.hp = Math.min(HEALTH, p.hp + HEALTH * .6); }
         else if (BOMBS[it.k]) { const b = BOMBS[it.k]; if (p[b.key] >= b.max) continue; p[b.key] = Math.min(b.max, p[b.key] + b.more); }
         else {
@@ -465,7 +495,7 @@ export class Sim {
     return {
       t: 's', k: this.tick, l: this.left,
       p: [...this.players.values()].map(p => [p.id, R(p.x * 10), R(p.y * 10), R(p.vx), R(p.vy), R(p.aim * 100), lifeLeft(p), p.gun, p.bombs, p.score, p.falls,
-        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0, p.off || 0, p.altoff || 0, p.smokes, p.gases]),
+        (p.ground ? 1 : 0) | (p.jet ? 2 : 0) | (p.shield > 0 ? 16 : 0) | (p.down > 0 ? 32 : 0), Math.ceil(p.dead * 10), p.ack, R(p.boost), p.alt || 0, p.off || 0, p.altoff || 0, p.smokes, p.gases, Math.ceil(p.down * 10), R(p.up * 100)]),
       q: this.projs.filter(q => q.k === 'rocket' || BOMBS[q.k]).map(q => [q.id, q.k, R(q.x), R(q.y), R(q.vx), R(q.vy)]),
       i: this.items.map(i => i.k || 0),
       c: this.clouds.map(c => [c.id, c.k, c.x, c.y, Math.ceil(c.left * 10)]),

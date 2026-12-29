@@ -43,6 +43,8 @@ const FX = {
   hit: v => { tone(210, 110, .08, .35 * v, 'square'); hiss(1500, 1, .05, .3 * v); },
   tick: v => tone(1300, 900, .05, .1 * v, 'triangle'),
   ko: v => { tone(740, 120, .5, .3 * v, 'triangle'); tone(420, 70, .55, .2 * v, 'sawtooth', .04); },
+  down: v => { tone(330, 90, .38, .3 * v, 'triangle'); hiss(500, .8, .16, .35 * v, .2, 'lowpass', 160); },
+  up: v => [392, 523, 784].forEach((f, i) => tone(f, f * 1.02, .16, .22 * v, 'triangle', i * .07)),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .22, .24, 'triangle', i * .09)),
   get: () => { tone(620, 930, .09, .22, 'triangle'); tone(930, 1240, .12, .22, 'triangle', .07); },
   round: () => [392, 523, 659].forEach((f, i) => tone(f, f, .2, .22, 'triangle', i * .11)),

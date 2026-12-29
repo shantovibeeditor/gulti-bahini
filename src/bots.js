@@ -1,5 +1,5 @@
 // Computer players: walk a coarse grid path to a goal, then aim and shoot.
-import { blocked, sees, angDiff, clamp, WEAPONS, DT, HW, HH, GUN_Y, lifeLeft, rangeOf, offerAt, mates, hazy, throwOf, BOMBS } from './sim.js';
+import { blocked, sees, angDiff, clamp, WEAPONS, DT, HW, HH, GUN_Y, lifeLeft, rangeOf, offerAt, mates, hazy, throwOf, BOMBS, stands, helperOf } from './sim.js';
 
 const C = 40;
 /** Every computer player is equally strong, always. err: how far the aim wanders, duty: share of the time the trigger is down, wait: seconds before it notices someone. */
@@ -47,14 +47,21 @@ export function findPath(map, x1, y1, x2, y2) {
   return [];
 }
 
+/** The mate on the ground this computer player should help: near enough to get there in time, and nobody else of the side is closer. */
+function patient(p, sim) {
+  let best = null, bd = 700; const all = [...sim.players.values()], far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  for (const o of all) { if (!o.down || !mates(o, p)) continue; const d = far(o, p); if (d < bd && !all.some(q => q !== p && q.bot && mates(q, p) && stands(q) && far(q, o) < d)) { const h = helperOf(sim.map, all, o); if (h && h !== p) continue; bd = d; best = o; } }
+  return best;
+}
+
 export function think(p, sim) {
   const m = p.mind ||= { t: 0, path: [], aim: 0, fire: false, burst: 0, wob: Math.random() * 9, bombs: 0, kind: 'grenade', act: 0, take: 0, both: 0, stuck: 0, lx: 0, ly: 0, side: 1 };
   const out = { mx: 0, my: 0, aim: m.aim, fire: false, bomb: throwOf(m.bombs, m.kind), assist: false, scope: true, act: m.act, take: m.take, both: m.both };
-  if (p.dead) { m.path = []; m.t = 0; return out; }
+  if (!stands(p)) { m.path = []; m.t = 0; return out; }
 
   let foe = null, fd = Infinity;
   for (const o of sim.players.values()) {
-    if (o === p || o.dead || mates(o, p)) continue;
+    if (o === p || !stands(o) || mates(o, p)) continue; // nobody shoots at people who lie on the ground
     const d = Math.hypot(o.x - p.x, o.y - p.y) * (o.id === m.last ? .75 : 1);
     if (d < fd) { fd = d; foe = o; }
   }
@@ -62,6 +69,7 @@ export function think(p, sim) {
   const clear = foe && sees(sim.map, p.x, p.y + GUN_Y, foe.x, foe.y) && !hazy(sim.clouds, p.x, p.y + GUN_Y, foe.x, foe.y);
   const gas = sim.clouds.find(c => c.k === 'gas' && sim.gassed(p, c)); if (gas && !m.cough) m.t = 0; m.cough = !!gas; // out of there at once
 
+  const pal = patient(p, sim), there = pal && helperOf(sim.map, [p], pal); if (!pal !== !m.pal) m.t = 0; m.pal = pal?.id;
   m.seen = clear ? Math.min(9, (m.seen || 0) + DT) : 0;
 
   m.t -= DT;
@@ -73,24 +81,27 @@ export function think(p, sim) {
     else if (p.alt && clear && (fd > reach && rangeOf(p.alt) > reach || fd < 150 && ['sniper', 'rocket'].includes(p.gun) && !['sniper', 'rocket'].includes(p.alt))) m.act = m.act + 1 & 255;
     const life = lifeLeft(p); let item = null, id = life < 45 ? 1100 : p.gun === 'pistol' ? 620 : 240;
     for (const it of sim.items) {
-      if (!it.k || (WEAPONS[it.k] && !wants(p, it.k)) || (it.k === 'cha' && life > 70) || (life < 45 && it.k !== 'cha')) continue;
+      if (!it.k || (WEAPONS[it.k] && !wants(p, it.k)) || (it.k === 'cha' && life > 70) || p[BOMBS[it.k]?.key] >= BOMBS[it.k]?.max || (life < 45 && it.k !== 'cha')) continue;
       const d = Math.hypot(it.x - p.x, it.y - p.y);
       if (d < id) { id = d; item = it; }
     }
     if (gas) { item = null; const s = p.x < gas.x ? -1 : 1, to = p.x + s * 260 > 40 && p.x + s * 260 < sim.map.w - 40 ? s : -s; gx = gas.x + to * 280; gy = p.y - 40; }
+    else if (pal) { item = null; gx = pal.x; gy = pal.y; }
     else if (item) { gx = item.x; gy = item.y; }
     else if (clear && fd < reach * .75) { // keep some distance and keep moving
       if (Math.random() < .35) m.side = -m.side;
       const gap = clamp(reach * .55, 90, 420);
       gx = clamp(foe.x + m.side * gap, 40, sim.map.w - 40); gy = clamp(foe.y - 60 - Math.random() * 120, 60, sim.map.h - 90);
     }
-    if (Math.hypot(p.x - m.lx, p.y - m.ly) < 14) m.stuck++; else m.stuck = 0;
+    if (!there && Math.hypot(p.x - m.lx, p.y - m.ly) < 14) m.stuck++; else m.stuck = 0;
     m.lx = p.x; m.ly = p.y;
     if (m.stuck > 2) { gx = Math.random() * sim.map.w; gy = Math.random() * sim.map.h * .8; m.t = 1.2; m.stuck = 0; }
     m.path = findPath(sim.map, p.x, p.y, gx, gy).slice(1);
+    if (pal && !gas && m.t < 1) m.path.push([pal.x, pal.y]); // m.t: not while getting unstuck
     if (item) m.path.push([item.x, item.y]); // the grid ends up to a cell away from it, too far to pick it up
   }
 
+  if (there && !gas && Math.abs(p.x - pal.x) < 40) m.path = []; // close enough: stay
   while (m.path.length > 1 && Math.hypot(m.path[0][0] - p.x, m.path[0][1] - p.y) < 34) m.path.shift();
   const wp = m.path[0];
   if (wp) {

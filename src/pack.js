@@ -1,7 +1,7 @@
 // Squeezes a snapshot into a small byte string for the backup relay, which slows down when it gets too much data.
 // unpack() returns the same shape Sim.snapshot() makes, slightly rounded.
 const GUNS = ['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'grenade', 'cha', 'smoke', 'gas']; // the guns come first, at most 15 of them: two share a byte
-const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss', 'load', 'cloud', 'round']);
+const KEEP = new Set(['shot', 'boom', 'ko', 'hit', 'get', 'spawn', 'toss', 'load', 'cloud', 'round', 'down', 'up']);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 class W {
@@ -24,7 +24,7 @@ const two = (a, b) => (a ? GUNS.indexOf(a) + 1 : 0) | (b ? GUNS.indexOf(b) + 1 :
 /** ids: roster order shared by both sides, so a player is one byte. */
 export function pack(s, ids) {
   const w = new W(), at = id => { const i = ids.indexOf(id); return i < 0 ? 255 : i; }; w.u24(s.k).u16(s.l);
-  w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u8(GUNS.indexOf(p[7]) | Math.min(p[8], 15) << 4).u8(p[9]).u8(p[10]).u8(p[11]).u8(p[12]).u24(p[13]).u8(p[14] / 4).u8(two(p[15], p[16])).u8(two(p[17], 0)).u8(p[18] | p[19] << 4); }
+  w.u8(s.p.length); for (const p of s.p) { w.u8(at(p[0])).u16(p[1]).i16(p[2]).i16(p[3]).i16(p[4]).u8(turn(p[5])).u8(p[6]).u8(GUNS.indexOf(p[7]) | Math.min(p[8], 15) << 4).u8(p[9]).u8(p[10]).u8(p[11]).u8(p[12]).u24(p[13]).u8(p[14] / 4).u8(two(p[15], p[16])).u8(two(p[17], 0)).u8(p[18] | p[19] << 4); if (p[11] & 32) w.u8(p[20]).u8(p[21]); }
   const q = s.q.slice(0, 30); w.u8(q.length); for (const a of q) w.u16(a[0] & 65535).u8(GUNS.indexOf(a[1])).u16(a[2]).i16(a[3]).i8(a[4] / 20).i8(a[5] / 20);
   w.u8(s.i.length); for (const k of s.i) w.u8(k ? GUNS.indexOf(k) + 1 : 0);
   w.u8(s.c.length); for (const a of s.c) w.u16(a[0] & 65535).u8(GUNS.indexOf(a[1])).u16(a[2]).i16(a[3]).u8(a[4]);
@@ -39,13 +39,15 @@ export function pack(s, ids) {
     else if (x[0] === 'spawn') w.u8(5).u8(at(x[1])).u16(x[2]).i16(x[3]);
     else if (x[0] === 'cloud') w.u8(8).u8(GUNS.indexOf(x[1])).u16(x[2]).i16(x[3]);
     else if (x[0] === 'round') w.u8(9).u8(x[1]);
+    else if (x[0] === 'down') w.u8(10).u8(at(x[1])).u8(at(x[2])).u8(GUNS.indexOf(x[3]) | (x[6] ? 128 : 0)).u16(x[4]).i16(x[5]);
+    else if (x[0] === 'up') w.u8(11).u8(at(x[1])).u8(at(x[2]));
     else w.u8(x[0] === 'load' ? 7 : 6).u8(at(x[1]));
   }
   return Uint8Array.from(w.b);
 }
 export function unpack(b, ids) {
   const r = new Rd(b), id = () => ids[r.u8()] ?? '?', s = { t: 's', k: r.u24(), l: r.u16(), p: [], q: [], i: [], c: [], w: [], e: [] };
-  for (let n = r.u8(); n--;) { const p = [id(), r.u16(), r.i16(), r.i16(), r.i16(), unturn(r.u8()), r.u8()], g = r.u8(); p.push(GUNS[g & 15], g >> 4, r.u8(), r.u8(), r.u8(), r.u8(), r.u24(), r.u8() * 4); p.push(...untwo(r.u8()), untwo(r.u8())[0]); const b = r.u8(); p.push(b & 15, b >> 4); s.p.push(p); }
+  for (let n = r.u8(); n--;) { const p = [id(), r.u16(), r.i16(), r.i16(), r.i16(), unturn(r.u8()), r.u8()], g = r.u8(); p.push(GUNS[g & 15], g >> 4, r.u8(), r.u8(), r.u8(), r.u8(), r.u24(), r.u8() * 4); p.push(...untwo(r.u8()), untwo(r.u8())[0]); const b = r.u8(); p.push(b & 15, b >> 4); if (p[11] & 32) p.push(r.u8(), r.u8()); else p.push(0, 0); s.p.push(p); }
   for (let n = r.u8(); n--;) s.q.push([r.u16(), GUNS[r.u8()], r.u16(), r.i16(), r.i8() * 20, r.i8() * 20]);
   for (let n = r.u8(); n--;) s.i.push(GUNS[r.u8() - 1] || 0);
   for (let n = r.u8(); n--;) s.c.push([r.u16(), GUNS[r.u8()], r.u16(), r.i16(), r.u8()]);
@@ -60,6 +62,8 @@ export function unpack(b, ids) {
     case 7: s.e.push(['load', id()]); break;
     case 8: s.e.push(['cloud', GUNS[r.u8()], r.u16(), r.i16()]); break;
     case 9: s.e.push(['round', r.u8()]); break;
+    case 10: { const a = id(), b = id(), g = r.u8(); s.e.push(['down', a, b, GUNS[g & 127], r.u16(), r.i16(), g >> 7]); break; }
+    case 11: s.e.push(['up', id(), id()]); break;
     default: s.e.push(['toss', id()]);
   }
   return s;
