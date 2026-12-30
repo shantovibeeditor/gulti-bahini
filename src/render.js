@@ -1,7 +1,7 @@
 // Draws one frame: sky, distance, level, players, effects and the on-screen controls.
 import { INK, TAU, CHARS, GUNBN, TEAM, dress, rr, poly, disc, ink, line, words } from './art.js';
 import * as real from './real.js';
-import { play, jetSound } from './audio.js';
+import { play, jetSound, fun } from './audio.js';
 import { S, PARTS, place, corner } from './settings.js';
 import { SAYS, STAY } from './says.js';
 import { WEAPONS, GUN_Y, bulletsOf, reach, zoomOf, offerAt, canPair, lineUp, mates, bombOf, swell, BOMBS, KINDS, WINS, OUTS, DOWN, HH, stands, bodyOf, helperOf } from './sim.js';
@@ -59,13 +59,14 @@ export class Renderer {
       }
       else if (n === 'hit') { const [, , , d, x, y, head] = e, mine = !view.demo && (b === view.me || a === view.me), hy = head ? y - 26 : y - 6; this.ouch.set(a, .16); play(head && b === view.me ? 'head' : 'hit', vol(x, y) * (b === view.me || a === view.me ? 1 : .4)); this.burst(x, hy, 4, 150, () => ({ life: .22, r: 1.6, col: '#fff2d0' })); this.bit({ x, y: hy, life: .3, r: 9, col: '#e9e0d2', puff: 1 }); if (mine) { const last = S.nums && this.pops.find(q => q.who === a && q.t < .45); if (last) { last.sum += d; last.text = bn(last.sum); last.t = Math.min(last.t, .12); last.big ||= head; if (head && a !== view.me) last.col = '#ffb01f'; } else if (S.nums) this.pops.push({ who: a, sum: d, x: x + Math.random() * 16 - 8, y: y - 46, t: 0, text: bn(d), big: head, col: a === view.me ? '#ff6b5e' : head ? '#ffb01f' : '#ffe14d' }); if (b === view.me && a !== b) this.mark = head ? 1.6 : 1; } if (a === view.me) this.shake = Math.min(3, this.shake + 1); }
       else if (n === 'ko') {
-        const [, , , k, x, y, vx, vy, head] = e, p = by(a), q = by(b); const was = this.low.delete(a); if (!p) continue; play('ko', vol(x, y)); if (b === view.me && a !== b && !was) play('win', .7); // the praise came when they fell
+        const [, , , k, x, y, vx, vy, head] = e, p = by(a), q = by(b); const was = this.low.delete(a); if (!p) continue; play('ko', vol(x, y)); if (b === view.me && a !== b && !was) { play('win', .7); fun('kill'); } // the praise came when they fell
+        if (a === view.me && !was && !view.demo) fun('out');
         this.dolls.push({ i: dress(p), id: a, x, y, vx: vx * .6, vy: Math.min(vy, 0) * .5 - 420, rot: 0, vr: (vx < 0 ? -1 : 1) * 9, t: 0 }); this.burst(x, y, 8, 110, () => ({ life: .7, r: 16, g: -50, col: '#e6ddcf', puff: 1 }));
         if (!view.demo) { this.feed.unshift({ a: q && q !== p ? q : null, b: p, k, head, t: 0 }); if (b === view.me && a !== b && !was) this.cheer(head); this.feed.length = Math.min(4, this.feed.length); if (a === view.me) this.killer = q && q !== p ? q.name : ''; }
       }
       else if (n === 'down') {
         const [, , , , x, y, head] = e, p = by(a), q = by(b); this.low.add(a); if (!p) continue; play('down', vol(x, y)); this.burst(x, y + 16, 7, 90, () => ({ life: .6, r: 13, g: -40, col: '#e6ddcf', puff: 1 }));
-        if (a === view.me) { this.killer = q && q !== p ? q.name : ''; this.praise = null; } else if (b === view.me) { play('win', .7); this.cheer(head, 'কাত'); } else if (me && mates(p, me)) this.praise = { s: `${p.name} পড়ে গেছে, তুলুন!`, t: 2.2 };
+        if (a === view.me) { this.killer = q && q !== p ? q.name : ''; this.praise = null; if (!view.demo) fun('out'); } else if (b === view.me) { play('win', .7); fun('kill'); this.cheer(head, 'কাত'); } else if (me && mates(p, me)) this.praise = { s: `${p.name} পড়ে গেছে, তুলুন!`, t: 2.2 };
       }
       else if (n === 'up') { const p = by(a); this.low.delete(a); if (!p) continue; play('up', Math.max(vol(p.x, p.y), a === view.me || b === view.me ? 1 : 0)); this.burst(p.x, p.y, 12, 150, () => ({ life: .5, r: 4, col: '#c9ffb0', star: 1 })); if (a === view.me) this.praise = { s: 'আবার উঠেছেন!', t: 1.6 }; else if (b === view.me) this.praise = { s: 'বন্ধুকে তুলেছেন!', t: 1.6 }; }
       else if (n === 'get') { const [, , , x, y] = e; if (a === view.me && !view.demo) play('get'); this.burst(x, y, 8, 140, () => ({ life: .4, r: 4, col: '#fff3a6', star: 1 })); }

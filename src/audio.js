@@ -1,13 +1,22 @@
-// All sounds are synthesised, so the game ships no audio files.
-let ac, out, noise, music = null;
+// All sounds of the match are synthesised; only the funny voices (src/fun) are recordings.
+let ac, out, mix, funny, noise, music = null, now1 = null;
 import { S } from './settings.js';
+import { Deck, LONG, TUNES } from './fun.js';
+const FILES = import.meta.glob('./fun/*.wav', { eager: true, query: '?url', import: 'default' }), clips = new Map(), raw = new Map(), deck = new Deck();
+/** Addresses of the funny voices, for phones that keep the whole game. */
+export const VOICES = Object.values(FILES);
+const load = k => { if (!raw.has(k)) raw.set(k, fetch(FILES[`./fun/${k}.wav`]).then(r => { if (!r.ok) throw new Error(k); return r.arrayBuffer(); }).catch(e => { raw.delete(k); throw e; })); return raw.get(k); };
+/** Fetches the funny voices quietly. The game never waits for them and goes on without them. */
+export async function fetchFun() { for (const [k] of TUNES) await load(k).catch(() => {}); open(); }
+const opening = new Set();
+function open() { if (ac) for (const [k] of TUNES) if (!clips.has(k) && !opening.has(k)) { opening.add(k); load(k).then(b => new Promise((y, n) => ac.decodeAudioData(b.slice(0), y, n))).then(b => clips.set(k, b)).catch(() => {}).finally(() => opening.delete(k)); } }
 export const sound = { on: S.vol > 0 };
 /** After the loudness in the settings has changed. */
-export function setSound() { sound.on = S.vol > 0; if (out) out.gain.value = .55 * S.vol; }
+export function setSound() { sound.on = S.vol > 0; if (out) { out.gain.value = .55 * S.vol; funny.gain.value = .85 * S.vol * S.vfun; } }
 export function unlock() {
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = .55 * S.vol; out.connect(comp); comp.connect(ac.destination);
+    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = .55 * S.vol; mix = ac.createGain(); out.connect(mix); mix.connect(comp); funny = ac.createGain(); funny.gain.value = .85 * S.vol * S.vfun; funny.connect(comp); comp.connect(ac.destination); open();
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state !== 'running') ac.resume().catch(() => {});
@@ -54,6 +63,16 @@ const FX = {
 };
 const GUNS = new Set(['pistol', 'smg', 'ak', 'shotgun', 'sniper', 'rocket', 'uzi', 'magnum', 'm4', 'mini', 'flame', 'laser', 'load', 'toss', 'boom', 'cloud']);
 export function play(name, vol = 1) { const k = GUNS.has(name) ? S.vgun : S.vfx; if (ac && sound.on && vol * k > .03 && FX[name]) { const all = out; if (k < 1) { out = ac.createGain(); out.gain.value = k; out.connect(all); } FX[name](vol); out = all; } }
+/** Stops the funny voice softly. */
+export function hushFun() { if (!now1) return; const { s, g } = now1, t = ac.currentTime; now1 = null; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(1, t); g.gain.linearRampToValueAtTime(0, t + .06); s.stop(t + .07); mix.gain.cancelScheduledValues(t); mix.gain.setTargetAtTime(1, t, .08); }
+/** Plays one funny voice at once, everything else turned down under it. A new one takes the place of the one before. False when it is not ready. */
+export function tune(k) {
+  const b = clips.get(k); if (!b || !ac || ac.state !== 'running' || !sound.on || !S.vfun) return false; hushFun(); const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime, end = t + b.duration;
+  s.buffer = b; g.gain.setValueAtTime(1, t); g.gain.setValueAtTime(1, end - .08); g.gain.linearRampToValueAtTime(0, end); s.connect(g); g.connect(funny); s.start(t); mix.gain.cancelScheduledValues(t); mix.gain.setTargetAtTime(.4, t, .03); mix.gain.setTargetAtTime(1, end - .05, .15);
+  const me = now1 = { s, g }; s.onended = () => { if (now1 === me) now1 = null; }; return true;
+}
+/** A funny voice for a moment of the match: 'out', 'kill' or 'win'. */
+export function fun(what) { if (!sound.on || !S.vfun || !clips.size) return; const k = deck.pick(what, performance.now()); if (k) tune(k); }
 let jet;
 export function jetSound(on) {
   if (!ac) return;

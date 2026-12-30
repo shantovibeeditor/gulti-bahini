@@ -13,7 +13,8 @@ import { drawPortrait, item, peopleReady, headOf, ASSETS, MAPSHEET } from './rea
 import { MAPBN } from './maps.js';
 import { check, waiting, update, started } from './update.js';
 import { photoCard, MODEL } from './photo.js';
-import { unlock, play, dhol, jetSound } from './audio.js';
+import { unlock, play, dhol, jetSound, tune, fun, hushFun, fetchFun, VOICES } from './audio.js';
+import { TUNES, LONG } from './fun.js';
 import { setupScreen, arranger } from './setup.js';
 import { S, place, on, corner } from './settings.js';
 import { PUBLIC_URL, SHOWN } from './config.js';
@@ -66,11 +67,22 @@ function home(note) {
   const mug = el('button.mug', { type: 'button', onclick: () => { unlock(); play('tap'); askPhoto(); } }, face(me.char, 60, me.face), el('span', {}, el('b', {}, me.face ? 'ছবি বদলান' : 'নিজের মুখ দিন'), me.face ? 'এই মুখেই খেলবেন' : 'ছবি দিলে চরিত্রে আপনার মুখ'));
   show(el('div.screen', {}, el('div.title', {}, el('h1', {}, 'ইকু', el('span', {}, 'বাহিনী')), el('p', {}, 'নিজের মুখে, সবাই মিলে লড়াই')),
     el('div.board', {}, el('div.who', {}, mug, el('div', {}, el('label', { htmlFor: 'nm' }, 'আপনার নাম'), name)), cast, el('div.stack', {}, invite.length === 5 ? btn(`রুম ${invite} এ ঢুকুন`, '', () => connect(invite)) : null, btn('অনলাইনে খেলুন', invite.length === 5 ? '.teal' : '', askOnline),
-      el('div.row.go', {}, btn('রুম খুলুন', '.teal', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, inApp ? null : el('button.get', { type: 'button', onclick: () => { play('tap'); welcome(); } }, 'ইনস্টল'), el('button', { type: 'button', onclick: () => { play('tap'); invite2(); } }, 'বন্ধুদের ডাকুন'), el('button', { type: 'button', onclick: () => { unlock(); play('tap'); setup(); } }, 'সেটিং')), el('div.top', {}, el('button.live', { type: 'button', hidden: true, onclick: () => { play('tap'); askOnline(); } }), el('button.ver', { type: 'button', onclick: () => { play('tap'); askUpdate(); } }))));
+      el('div.row.go', {}, btn('রুম খুলুন', '.teal', openRoom), btn('কোড দিয়ে ঢুকুন', '.teal', () => askCode())), btn('একা খেলুন', '.sun', () => { game.close(); game = new Host(who(), true, ui); game.sync(); }), note ? el('p.err', { role: 'alert' }, note) : null)), el('div.bar', {}, inApp ? null : el('button.get', { type: 'button', onclick: () => { play('tap'); welcome(); } }, 'ইনস্টল'), el('button', { type: 'button', onclick: () => { play('tap'); invite2(); } }, 'বন্ধুদের ডাকুন'), el('button', { type: 'button', onclick: () => { unlock(); tunes(); } }, 'মজার শব্দ'), el('button', { type: 'button', onclick: () => { unlock(); play('tap'); setup(); } }, 'সেটিং')), el('div.top', {}, el('button.live', { type: 'button', hidden: true, onclick: () => { play('tap'); askOnline(); } }), el('button.ver', { type: 'button', onclick: () => { play('tap'); askUpdate(); } }))));
   root = home; hold(false); verPill(); look();
 }
 /** The version button on the first screen: quiet until there is something new. */
 function verPill() { const b = $ui.querySelector('.ver'); if (!b) return; const n = waiting(); b.classList.toggle('new', !!n); b.textContent = n ? 'নতুন আপডেট এসেছে' : `ভার্সন ${bn(SHOWN)} · আপডেট`; }
+/** The list of funny voices. In a room of friends everybody hears a tap, and the line under the list says who it was. */
+function tunes() {
+  const room = !(game instanceof Demo) && !game.solo && !game.open; dhol(false);
+  lay(el('div.screen.sheet', {}, el('div.board.wide', { role: 'dialog', 'aria-label': 'মজার শব্দ' }, el('h2', {}, 'মজার শব্দ'), el('p.msg.heard', { role: 'status' }, room ? 'চাপলে রুমের সবাই শুনবে।' : 'চাপলেই শব্দ হবে।'),
+    el('div.tunes', {}, TUNES.map(([k, t]) => { const b = el('button', { type: 'button', onclick: () => { unlock(); if (game instanceof Demo) hear(k); else game.tune(k); } }, t); b.dataset.k = k; return b; })), btn('বন্ধ করুন', '.plain', () => { hushFun(); lay(); if (game instanceof Demo && !playing) dhol(true); }))));
+}
+/** Plays one and shows it in the list. Right after the first touch the voices may still be opening, so it tries for a moment. */
+function hear(k, name, tries = 15) {
+  if (playing && game.phase === 'play') return; if (!tune(k)) { if (tries && S.vol && S.vfun) setTimeout(() => hear(k, name, tries - 1), 100); else if (!S.vol || !S.vfun) { const m = $ui.querySelector('.heard'); if (m) m.textContent = 'সেটিং থেকে শব্দ চালু করুন।'; } return; }
+  $ui.querySelectorAll('.tunes .on').forEach(b => b.classList.remove('on')); const b = $ui.querySelector(`.tunes [data-k="${k}"]`), m = $ui.querySelector('.heard'); if (b) { void b.offsetWidth; b.style.setProperty('--ms', LONG[k] + 'ms'); b.classList.add('on'); } if (m && name) m.textContent = name + ' বাজাল';
+}
 let looked = 0, told = 0;
 /** Looks for a newer version now and then, and says so once on the first screen. */
 async function look() { if (Date.now() - looked < 60000) return; looked = Date.now(); let n; try { n = await check(); } catch { looked = 0; return; } verPill(); if (n && told !== n.build && !sheet && $ui.querySelector('.ver')) askUpdate(); }
@@ -199,30 +211,31 @@ const ui = {
     if (g !== game && !(g instanceof Client)) return; if ((playing && g.phase === 'play') || (L.phase === 'over' && ranked === g)) return; if (L.open) { playing = turnedUI = asking = false; input.on = false; jetSound(false); dhol(false); return openLobby(L, g); } playing = turnedUI = asking = false; input.on = false; jetSound(false); dhol(false); const host = g instanceof Host, solo = host && g.solo, S = L.set, set = o => g.change(o), team = S.mode === 'team';
     const people = L.people.map(([id, name, char, old]) => el('li' + (id === g.meId ? '.me' : ''), {}, face(char, 34, g.faceOf(id)), el('span', {}, name, old ? el('small', {}, 'গেম আপডেট দরকার') : null))); if (!solo && people.length < 8) people.push(el('li.empty', {}, 'আরও ' + bn(8 - people.length) + ' জন ঢুকতে পারবে'));
     const code = host ? g.room?.code : lastCode, sh = !solo && btn('বন্ধুদের ডাকুন', '.sun.small', () => invite2(code));
-    const left = solo ? el('div', {}, el('h2.side', {}, 'একা খেলুন'), el('p.msg', {}, input.touch ? 'বাঁ আঙুলে চলুন আর উড়ুন, ডান আঙুলে তাক করলেই গুলি। দুইটা বন্দুক থাকলে “নিন” চাপলে তবেই নতুনটা হাতে আসবে।' : 'WASD চলা আর ওড়া, মাউসে গুলি, E গ্রেনেড, Q বন্দুক বদল, R মাটির বন্দুক নেওয়া, T দুই হাতে দুইটা, X গ্রেনেড বদল, F স্কোপ, C ইশারা।', team ? ' ' + LIFT : ''), team ? sides(L, g, host, solo) : null, guide())
-      : el('div', {}, el('div.row', { style: 'align-items:center' }, el('div', {}, el('div.lbl', {}, 'রুম কোড'), el('p.code', {}, code)), el('div', { style: 'flex:none' }, sh)), team ? sides(L, g, host, solo) : el('ul.people', {}, people), team ? el('p.tiny', {}, (host && L.people.length > 1 ? 'কারও নামে চাপ দিলে সে অন্য দলে যাবে। ' : '') + LIFT) : null);
+    const left = solo ? el('div', {}, el('div.head2', {}, el('h2.side', {}, 'একা খেলুন'), btn('মজার শব্দ', '.plain.small', tunes)), el('p.msg', {}, input.touch ? 'বাঁ আঙুলে চলুন আর উড়ুন, ডান আঙুলে তাক করলেই গুলি। দুইটা বন্দুক থাকলে “নিন” চাপলে তবেই নতুনটা হাতে আসবে।' : 'WASD চলা আর ওড়া, মাউসে গুলি, E গ্রেনেড, Q বন্দুক বদল, R মাটির বন্দুক নেওয়া, T দুই হাতে দুইটা, X গ্রেনেড বদল, F স্কোপ, C ইশারা।', team ? ' ' + LIFT : ''), team ? sides(L, g, host, solo) : null, guide())
+      : el('div', {}, el('div.row', { style: 'align-items:center' }, el('div', {}, el('div.lbl', {}, 'রুম কোড'), el('p.code', {}, code)), el('div.side2', {}, sh, btn('মজার শব্দ', '.plain.small', tunes))), team ? sides(L, g, host, solo) : el('ul.people', {}, people), team ? el('p.tiny', {}, (host && L.people.length > 1 ? 'কারও নামে চাপ দিলে সে অন্য দলে যাবে। ' : '') + LIFT) : null);
     const right = el('div', {}, solo ? el('h2.up', {}, 'একা খেলুন') : null, maps(S.map, host, v => set({ map: v })), seg('খেলা', [['all', 'সবাই আলাদা'], ['team', 'লাল বনাম নীল']], S.mode, host, v => set({ mode: v })),
       team ? seg('জেতার নিয়ম', [['time', '১০ মিনিট'], ['first', `${bn(OUTS)} আউট`], ['round', `${bn(WINS)} রাউন্ড`]], S.rule, host, v => set({ rule: v })) : seg('সময়', [[3, '৩ মিনিট'], [5, '৫ মিনিট'], [10, '১০ মিনিট']], S.min, host, v => set({ min: v })),
       team ? seg(solo ? 'কয়জন' : 'বট', solo ? ['1-1', '2-2', '2-3', '3-3', '4-4'].map(v => [v, v.split('-').map(bn).join('-')]) : [['none', 'নেই'], ['even', 'সমান'], ['2', '২-২'], ['3', '৩-৩'], ['4', '৪-৪']], S.side, host, v => set({ side: v })) : seg(solo ? 'কয়টা বট' : 'বট', (solo ? [1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5]).map(n => [n, bn(n)]), S.bots, host, v => set({ bots: v })),
       el('div.row', { style: 'margin-top:9px' }, btn('বের হন', '.plain', () => home(), { style: 'flex:0 0 34%' }), host ? btn(g.ready || !team ? 'খেলা শুরু' : 'দুই দলেই লোক লাগবে', '', () => g.start(), { disabled: !g.ready }) : el('p.msg', { style: 'margin:6px 0 0' }, 'হোস্ট শুরু করলেই খেলা শুরু হবে।')));
     show(el('div.screen', {}, el('div.board.wide', {}, el('div.lob' + (solo ? '.solo' : ''), {}, left, right))));
   },
-  play(g = game) { sheet = null; playing = turnedUI = true; asking = false; input.fresh(); input.on = true; dhol(false); R.reset(); R.lastN = 0; show(); backTo = askLeave; wake(true); { const t = g.teamOf?.(g.meId); if (t) R.praise = { s: `আপনি ${TEAM[t].bn}ে`, t: 3 }; } if (input.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); },
+  play(g = game) { hushFun(); sheet = null; playing = turnedUI = true; asking = false; input.fresh(); input.on = true; dhol(false); R.reset(); R.lastN = 0; show(); backTo = askLeave; wake(true); { const t = g.teamOf?.(g.meId); if (t) R.praise = { s: `আপনি ${TEAM[t].bn}ে`, t: 3 }; } if (input.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); },
   over(list, mine, g, team) {
     if (team?.wins) return teamOver(list, mine, g, team);
-    input.on = false; input.reset(); jetSound(false); turnedUI = true; const host = g instanceof Host, won = list[0]?.[0] === mine; if (won) play('win');
+    input.on = false; input.reset(); jetSound(false); turnedUI = true; const host = g instanceof Host, won = list[0]?.[0] === mine; hushFun(); if (won) { play('win'); setTimeout(() => ranked === g && fun('win'), 450); }
     show(el('div.screen', {}, el('div.board', {}, el('h2', {}, won ? 'আপনি চ্যাম্পিয়ন!' : `${list[0]?.[1]} চ্যাম্পিয়ন!`), el('ol.rank', {}, list.slice(0, 5).concat(list.slice(5).filter(r => r[0] === mine)).map(r => el('li' + (r[0] === mine ? '.me' : ''), {}, el('i', {}, bn(list.indexOf(r) + 1)), face(r[2], 40, g.faceOf(r[0])), el('span', {}, r[1]), el('b', {}, bn(r[3])), el('small', {}, bn(r[4]) + ' বার আউট')))),
       el('div.row', {}, btn('বের হন', '.plain', () => home()), g.open ? btn('আবার শুরু', '', () => g.go()) : host ? btn('আবার খেলুন', '', () => g.toLobby()) : el('p.msg', {}, 'হোস্ট আবার শুরু করবে।'))))); ranked = g;
   },
   lost() { turnedUI = playing; input.on = false; jetSound(false); show(card('সংযোগ কেটে গেছে', el('p.msg', {}, 'নেট বা হোস্টের ফোন বন্ধ হয়ে থাকতে পারে।'), el('div.row', {}, btn('বের হন', '.plain', () => home()), btn('আবার ঢুকুন', '', () => { playing = turnedUI = false; const c = lastCode; game = new Demo(me.face); R.reset(); connect(c); })))); game = new Demo(me.face); R.reset(); },
   full() { home('রুমে ৮ জন হয়ে গেছে, আর জায়গা নেই।'); }, ended() { home('হোস্ট রুম বন্ধ করে দিয়েছে।'); },
   old(theirs) { home(theirs ? 'রুম যে খুলেছে তার গেম পুরনো। তাকে আপডেট করতে বলুন।' : 'আপনার গেম পুরনো। আপডেট করে আবার ঢুকুন।'); },
+  tune(k, id, g) { if (g === game) hear(k, id === g.meId ? '' : (g instanceof Host ? g.people.find(p => p.id === id)?.name : g.roster.get(id)?.name) || ''); },
   arrived(name) { if (playing) R.praise = { s: name + ' ঢুকেছে!', t: 2.2 }; },
 };
 const again = g => el('div.row', {}, btn('বের হন', '.plain', () => home()), g instanceof Host ? btn('আবার খেলুন', '', () => g.toLobby()) : el('p.msg', {}, 'হোস্ট আবার শুরু করবে।'));
 /** The end of a team match: which side won, and what everybody in it did. */
 function teamOver(list, mine, g, { wins, winner, rule }) {
-  input.on = false; input.reset(); jetSound(false); turnedUI = true; const own = list.find(r => r[0] === mine)?.[5]; if (winner && winner === own) play('win');
+  input.on = false; input.reset(); jetSound(false); turnedUI = true; const own = list.find(r => r[0] === mine)?.[5]; hushFun(); if (winner && winner === own) { play('win'); setTimeout(() => ranked === g && fun('win'), 450); }
   show(el('div.screen', {}, el('div.board.wide.ends', {}, el('h2', {}, !winner ? 'সমান সমান!' : winner === own ? 'আপনার দল জিতেছে!' : `${TEAM[winner].bn} জিতেছে!`), el('div.sides', {}, [1, 2].map(t => el('div.team.t' + t + (winner === t ? '.won' : ''), {}, el('div.flag', {}, TEAM[t].bn, el('b', {}, bn(wins[t - 1]) + (rule === 'round' ? ' রাউন্ড' : ''))),
     list.filter(r => r[5] === t).map(r => el('div.who1' + (r[0] === mine ? '.me' : ''), {}, face(dress({ team: t }), 34, g.faceOf(r[0])), el('span', {}, r[1]), el('b', {}, bn(r[3])), el('small', {}, bn(r[4]) + ' বার আউট')))))), again(g)))); ranked = g;
 }
@@ -270,10 +283,10 @@ function loop(now) {
   if (last) R.frame(last, dt, input);
 }
 if (params.has('debug')) window.gb = { set: { S, place, on, corner }, get game() { return game; }, get here() { return here; }, R, input, get view() { return last; } };
-Promise.race([Promise.all(['800 40px "Baloo Da 2"', '600 16px "Baloo Da 2"'].map(f => document.fonts.load(f, 'গুলতি abc 123'))), new Promise(r => setTimeout(r, 2500))]).then(() => { inApp || params.has('debug') !== params.has('land') || (localStorage.getItem('gb.web') && !params.has('land')) ? home() : welcome(); requestAnimationFrame(loop); setTimeout(() => started().catch(() => {}), 1200); });
+Promise.race([Promise.all(['800 40px "Baloo Da 2"', '600 16px "Baloo Da 2"'].map(f => document.fonts.load(f, 'গুলতি abc 123'))), new Promise(r => setTimeout(r, 2500))]).then(() => { inApp || params.has('debug') !== params.has('land') || (localStorage.getItem('gb.web') && !params.has('land')) ? home() : welcome(); requestAnimationFrame(loop); setTimeout(() => started().catch(() => {}), 1200); setTimeout(fetchFun, 1500); });
 if ('serviceWorker' in navigator && import.meta.env.PROD && (window.Capacitor?.isNativePlatform?.() || params.has('app'))) navigator.serviceWorker.register('./sw.js?app').catch(e => console.warn('no updates inside the app', e));
 else if ('serviceWorker' in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
   // opened from its icon: fetch everything once, so it also starts and plays alone without internet
-  if (inApp) setTimeout(async () => { await navigator.serviceWorker.ready; const own = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && !u.endsWith('sw.js')); for (const u of new Set([location.pathname, ...own, ...ASSETS, MODEL])) try { await fetch(u); } catch { return; } }, 5000);
+  if (inApp) setTimeout(async () => { await navigator.serviceWorker.ready; const own = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin) && !u.endsWith('sw.js')); for (const u of new Set([location.pathname, ...own, ...ASSETS, ...VOICES, MODEL])) try { await fetch(u); } catch { return; } }, 5000);
 }

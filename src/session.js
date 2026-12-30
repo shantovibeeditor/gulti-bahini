@@ -5,6 +5,7 @@ import { MAPS } from './maps.js';
 import { pack, unpack, packInputs, unpackInputs } from './pack.js';
 import { politeName } from './open.js';
 import { CHARS } from './art.js';
+import { goodTune } from './fun.js';
 import { SAYS, HELPME, OKAY, HEART, Talk, goodSay } from './says.js';
 
 /** A photo from another phone is only accepted as a small picture written out as text. */
@@ -56,6 +57,7 @@ export class Host {
       else if (d.t === 'go' && id && this.open) this.go();
       else if (d.t === 'team' && id) this.move(id, d.v);
       else if (d.t === 'say' && id && goodSay(d.v)) this.tell(id, d.v);
+      else if (d.t === 'tune' && id) this.tune(d.k, id);
       else if (d.t === 'face' && id && goodFace(d.f) && !this.faces.has(id) && (!this.open || d.o)) { // open rooms only take a face whose owner said yes to strangers
         this.faces.set(id, d.f); this.all({ t: 'face', id, f: d.f }); if (this.phase !== 'play') this.ui.lobby(this.lobby(), this); }
     };
@@ -68,6 +70,8 @@ export class Host {
   lobby() { return { t: 'lobby', phase: this.phase, people: this.people.map(p => [p.id, p.name, p.char, p.old ? 1 : 0, p.team]), roster: this.roster(), set: this.set, ...(this.open && { open: 1 }) }; }
   // ---------- words and smileys ----------
   hush() { this.heard = []; this.soon = []; this.mouth = new Talk(); this.ears = new Talk(6, 2000, 250); } // ears: a little more patient, because messages from other phones can arrive closer together than they were sent
+  /** Somebody taps a funny voice while the room waits: everybody hears it. Rooms with strangers keep it on the own phone. Older versions ignore the message. */
+  tune(k, id = 'h') { if (this.phase === 'play' || !goodTune(k) || !(this.tunes ||= new Talk(5, 900, 250)).may(id, performance.now())) return; if (!this.open) for (const [to, l] of this.links) if (to !== id) l.send({ t: 'tune', id, k }); if (id === 'h' || !this.open) this.ui.tune?.(k, id, this); }
   /** What I say myself. */
   say(n) { return this.phase === 'play' && goodSay(n) && this.mouth.may('h', performance.now()) && this.tell('h', n); }
   /** Passes on what somebody says: words to the own side only, smileys to everybody. Phones with an older version ignore the message. */
@@ -150,13 +154,14 @@ export class Client {
   fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; this.act = this.acked = 0; this.hand = { cd: 0, cd2: 0, hot: 0 }; this.fired = []; this.swapped = []; this.heard = []; this.mouth = new Talk(); }
   /** Shown on this phone at once; the host passes it on. */
   say(n) { if (this.phase !== 'play' || !goodSay(n) || !this.mouth.may(this.meId, performance.now())) return false; this.link.send({ t: 'say', v: n }); this.heard.push(['say', this.meId, n]); return true; }
+  tune(k) { if (this.phase === 'play' || !goodTune(k) || !(this.tunes ||= new Talk(5, 900, 250)).may('me', performance.now())) return; if (!this.open) this.link.send({ t: 'tune', k }); this.ui.tune?.(k, this.meId, this); }
   go() { this.link.send({ t: 'go' }); }
   teamOf(id) { return this.roster.get(id)?.team || 0; }
   move(id, t) { if (id === this.meId) this.link.send({ t: 'team', v: t }); }
   lost() { if (this.dead) return; this.close(); this.ui.lost(); }
   data(d) {
     if (d.t === 'you') { if (d.v !== VER) { this.close(); this.ui.old?.(!(d.v > VER)); return; } this.meId = d.id; this.open = !!d.open; if (this.own && !(this.open && this.shy)) this.link.send({ t: 'face', f: this.own, o: this.open ? 1 : undefined }); }
-    else if (d.t === 'face') { if (typeof d.id === 'string' && goodFace(d.f) && (this.faces.has(d.id) || this.faces.size < 24)) { this.faces.set(d.id, d.f); if (this.last && this.phase !== 'play') this.ui.lobby(this.last, this); } } else if (d.t === 'full') { this.close(); this.ui.full(); } else if (d.t === 'bye') { this.close(); this.ui.ended(); } else if (d.t === 'pause') this.paused = true; else if (d.t === 'say') { if (this.phase === 'play' && goodSay(d.v) && d.id !== this.meId && this.roster.has(d.id) && this.heard.length < 30) this.heard.push(['say', d.id, d.v]); }
+    else if (d.t === 'face') { if (typeof d.id === 'string' && goodFace(d.f) && (this.faces.has(d.id) || this.faces.size < 24)) { this.faces.set(d.id, d.f); if (this.last && this.phase !== 'play') this.ui.lobby(this.last, this); } } else if (d.t === 'full') { this.close(); this.ui.full(); } else if (d.t === 'bye') { this.close(); this.ui.ended(); } else if (d.t === 'pause') this.paused = true; else if (d.t === 'tune') { if (this.phase !== 'play' && goodTune(d.k) && d.id !== this.meId && this.roster.has(d.id)) this.ui.tune?.(d.k, d.id, this); } else if (d.t === 'say') { if (this.phase === 'play' && goodSay(d.v) && d.id !== this.meId && this.roster.has(d.id) && this.heard.length < 30) this.heard.push(['say', d.id, d.v]); }
     else if (d.t === 'lobby') { if (d.phase === 'play' && this.phase === 'play' && this.open) for (const p of d.people || []) if (!this.roster.has(p[0])) this.ui.arrived?.(openName(p[1], p[2])); this.names(d.roster); if (d.phase !== 'play') { this.last = d; this.phase = d.phase; this.snaps = []; this.ui.lobby(d, this); } }
     else if (d.t === 'start') { const s = this.seq; this.fresh(); this.seq = s; this.map = MAPS[d.map] || MAPS.nodi; this.rule = RULES.includes(d.rule) ? d.rule : null; this.names(d.roster); this.count = d.count; this.phase = 'play'; this.ui.play(); }
     else if (d.t === 'over') { this.phase = 'over'; if (this.open) for (const r of d.list) if (!String(r[0]).startsWith('b')) r[1] = openName(r[1], r[2]); this.ui.over(d.list, this.meId, this, d.team); } else if (d.t === 's' && this.phase === 'play') this.snap(d);
