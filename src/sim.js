@@ -62,6 +62,8 @@ export const RULES = ['time', 'first', 'round'], OUTS = 30, WINS = 5, ROUND = 12
 /** Helping up: in a team match somebody who runs out of life while a mate is still standing lies on the ground for DOWN seconds. A mate who stays beside them for HELP seconds gets them up again with the share BACK of a full life.
  *  Every hit takes time away (TOUGH damage takes all of it), except in the first GRACE seconds, so that one burst does not do both. CRAWL: how fast they can still move, as a share of walking. */
 export const DOWN = 10, HELP = 2.5, BACK = .4, TOUGH = 100, GRACE = .6, CRAWL = .3;
+/** How long computer players stay with a mate who called them, in seconds. */
+export const CALL = 8;
 const DROPS = ['uzi', 'uzi', 'magnum', 'magnum', 'smg', 'smg', 'ak', 'ak', 'm4', 'm4', 'shotgun', 'shotgun', 'flame', 'laser', 'mini', 'sniper', 'rocket', 'grenade', 'grenade', 'smoke', 'smoke', 'gas', 'gas', 'cha', 'cha', 'cha', 'cha'], DROPPED = 10; // DROPPED: seconds a gun somebody left behind stays there
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -225,7 +227,7 @@ export class Sim {
   /** rule: one of RULES for a match between two teams (1 red, 2 blue), nothing when everyone plays for themselves. */
   constructor({ map = 'chhad', seconds = 180, rule = null } = {}) {
     this.map = MAPS[map]; this.rule = rule; this.wins = [0, 0, 0]; this.last = this.rest = this.round = this.lone = 0; if (rule === 'round') seconds = ROUND; // wins: points of red and blue, last: who won the round before
-    this.players = new Map(); this.projs = []; this.clouds = []; this.events = [];
+    this.players = new Map(); this.projs = []; this.clouds = []; this.events = []; this.calls = new Map(); // calls: who asked their side to come, and until which tick
     this.tick = 0; this.left = seconds * HZ; this.over = false; this.nextId = 1;
     this.items = this.map.items.map(([x, y], n) => ({ n, x, y, k: n % 2 ? null : this.roll(), wait: n % 2 ? 3 + n * .7 : 0 }));
   }
@@ -243,7 +245,9 @@ export class Sim {
     return p;
   }
 
-  removePlayer(id) { this.players.delete(id); }
+  removePlayer(id) { this.players.delete(id); this.calls.delete(id); }
+  /** Somebody asks the own side to come: computer players listen for CALL seconds. */
+  call(id) { if (this.players.has(id)) this.calls.set(id, this.tick + CALL * HZ); }
 
   /** Teams begin a match or a round together, each at its own end of the map; the ends change every round. */
   ends(p) { const S = [...this.map.spawns].sort((a, b) => a[0] - b[0]), n = Math.max(4, Math.ceil(S.length * .3)); return (p.team === 1) === !(this.round % 2) ? S.slice(0, n) : S.slice(-n); }

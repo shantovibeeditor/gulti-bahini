@@ -44,6 +44,8 @@ const FX = {
   tick: v => tone(1300, 900, .05, .1 * v, 'triangle'),
   ko: v => { tone(740, 120, .5, .3 * v, 'triangle'); tone(420, 70, .55, .2 * v, 'sawtooth', .04); },
   down: v => { tone(330, 90, .38, .3 * v, 'triangle'); hiss(500, .8, .16, .35 * v, .2, 'lowpass', 160); },
+  say: v => { tone(560, 760, .07, .2 * v, 'triangle'); tone(760, 980, .08, .16 * v, 'triangle', .06); },
+  call: v => { tone(700, 1050, .13, .26 * v, 'triangle'); tone(700, 1250, .2, .26 * v, 'triangle', .16); },
   up: v => [392, 523, 784].forEach((f, i) => tone(f, f * 1.02, .16, .22 * v, 'triangle', i * .07)),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .22, .24, 'triangle', i * .09)),
   get: () => { tone(620, 930, .09, .22, 'triangle'); tone(930, 1240, .12, .22, 'triangle', .07); },

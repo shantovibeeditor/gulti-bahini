@@ -3,6 +3,7 @@ import { INK, TAU, CHARS, GUNBN, TEAM, dress, rr, poly, disc, ink, line, words }
 import * as real from './real.js';
 import { play, jetSound } from './audio.js';
 import { S, PARTS, place, corner } from './settings.js';
+import { SAYS, STAY } from './says.js';
 import { WEAPONS, GUN_Y, bulletsOf, reach, zoomOf, offerAt, canPair, lineUp, mates, bombOf, swell, BOMBS, KINDS, WINS, OUTS, DOWN, HH, stands, bodyOf, helperOf } from './sim.js';
 
 const FONT = '"Baloo Da 2", sans-serif', VIEW = 470;
@@ -18,7 +19,7 @@ function ease(v, to, T, dt) { const w = 2 / T, x = w * dt, e = 1 / (1 + x + .48 
 
 export const HAIR = ['#ffffff', '#ffe14d', '#5dff7a', '#53e0ff', '#ff6b5e'];
 export class Renderer {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.puffs = new Map(); this.low = new Set(); this.kick = new Map(); this.beams = []; this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); this.cam = { x: 1400, y: 700 }; this.mid = { x: 1400, y: 700 }; this.vh = VIEW; this.flash = new Map(); this.shots = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look = new Map(); this.leadX = [0, 0]; this.leadY = [0, 0]; this.view = [VIEW, 0]; this.walk = new Map(); this.puffs = new Map(); this.low = new Set(); this.said = new Map(); this.nope = 0; this.kick = new Map(); this.beams = []; this.ouch = new Map(); this.t = 0; this.shake = 0; this.q = S.q || 2; this.slow = 0; this.safe = { l: 0, r: 0, t: 0, b: 0 }; this.edit = null; this.resize(); }
 
   /** The stage is always landscape. In portrait the canvas is turned, so rotation lock on the phone does not matter. */
   resize() {
@@ -33,7 +34,7 @@ export class Renderer {
   headOf() { return null; }
   toStage(x, y) { return this.turned ? [y, innerWidth - x, this.W, this.H] : [x, y, this.W, this.H]; }
   toScreen(x, y) { return { x: (x - this.cam.x) * this.zoom, y: (y - this.cam.y) * this.zoom }; }
-  reset() { this.shots = []; this.beams = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.low.clear(); this.puffs = new Map(); this.spy = null; this.out = 0; this.snap = true; }
+  reset() { this.shots = []; this.beams = []; this.bits = []; this.dolls = []; this.pops = []; this.feed = []; this.look.clear(); this.low.clear(); this.said.clear(); this.puffs = new Map(); this.spy = null; this.out = 0; this.snap = true; }
 
   bit(o) { if (this.bits.length < 260) this.bits.push({ life: .5, max: o.life || .5, g: 0, r: 4, vx: 0, vy: 0, rot: 0, vr: 0, ...o }); }
   burst(x, y, n, speed, make) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = speed * (.3 + Math.random() * .7); this.bit({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, ...make(i) }); } }
@@ -68,6 +69,10 @@ export class Renderer {
       }
       else if (n === 'up') { const p = by(a); this.low.delete(a); if (!p) continue; play('up', Math.max(vol(p.x, p.y), a === view.me || b === view.me ? 1 : 0)); this.burst(p.x, p.y, 12, 150, () => ({ life: .5, r: 4, col: '#c9ffb0', star: 1 })); if (a === view.me) this.praise = { s: 'আবার উঠেছেন!', t: 1.6 }; else if (b === view.me) this.praise = { s: 'বন্ধুকে তুলেছেন!', t: 1.6 }; }
       else if (n === 'get') { const [, , , x, y] = e; if (a === view.me && !view.demo) play('get'); this.burst(x, y, 8, 140, () => ({ life: .4, r: 4, col: '#fff3a6', star: 1 })); }
+      else if (n === 'say') {
+        const p = by(a), q = SAYS[b], own = a === view.me; if (!p || !q || view.demo || (!own && !S.says)) continue; this.said.set(a, { n: b, t: 0 }); play(q.call && !own ? 'call' : 'say', own ? .6 : 1);
+        if (p.dead || (!own && me && !mates(p, me) && inSmoke(view, p))) { this.feed.unshift({ b: p, say: b, t: 0 }); this.feed.length = Math.min(4, this.feed.length); } // nowhere to be seen: only a line in the list
+      }
       else if (n === 'cloud') play('cloud', vol(b, e[3]));
       else if (n === 'round') { if (!view.demo) play(a && me?.team === a ? 'win' : 'round'); }
       else if (n === 'spawn') { this.low.delete(a); this.burst(b, e[3], 10, 170, () => ({ life: .45, r: 9, col: '#fff', puff: 1 })); }
@@ -151,7 +156,7 @@ export class Renderer {
       p.t += dt; if (p.text) { if (p.t > .8) return false; c.globalAlpha = Math.min(1, (.8 - p.t) * 4); this.text(p.text, p.x, p.y - p.t * 55, p.big ? 25 : 18, p.col, INK); c.globalAlpha = 1; return true; } if (p.t > .42) return false; real.blast(c, p.x, p.y, p.t / .42, p.R); return true;
     });
     if (pic) { c.translate(cx, cy); real.wind(c, map, this.t, cx, cy, VW, VH); c.translate(-cx, -cy); }
-    if (!view.demo) this.hud(view, me, input, dt);
+    if (!view.demo) { this.hud(view, me, input, dt); if (!this.edit) this.talk(view, me, input, dt); }
   }
 
   /** Smoke and gas lie over the people in them. Whoever stands inside sees a little more than those outside. */
@@ -216,10 +221,11 @@ export class Renderer {
     const round = () => { disc(c, 0, 0, 15); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#ffd23f'; c.stroke(); };
     part('exit', () => { round(); line(c, '#fff', 2.6, -5, -5, 5, 5); line(c, '#fff', 2.6, 5, -5, -5, 5); }, () => view.leave?.());
     part('gear', () => { round(); c.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; c.moveTo(Math.cos(a) * 5, Math.sin(a) * 5); c.lineTo(Math.cos(a) * 8.6, Math.sin(a) * 8.6); } c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke(); disc(c, 0, 0, 4.6); c.lineWidth = 2.6; c.stroke(); }, () => view.setup?.());
+    { const n = input.buttons.length; part('say', see => { see(input.menu > 0 ? 1 : .85); disc(c, 0, 0, 19); c.fillStyle = 'rgba(42,16,48,.72)'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = this.nope > 0 ? '#ff5a4a' : '#ffd23f'; c.stroke(); this.balloon(0, -1.5, 22, 15, 5, 0, 13); c.fillStyle = '#fff'; c.fill(); for (const x of [-5.5, 0, 5.5]) { disc(c, x, -1.5, 1.7); c.fillStyle = INK; c.fill(); } }, () => {}); if (input.buttons.length > n) input.buttons.at(-1).menu = true; }
     const top = [...view.players].sort((a, b) => b.score - a.score || a.falls - b.falls), show = top.slice(0, 4); if (me && !show.includes(me)) show[3] = me;
     part('score', () => show.forEach((p, i) => { const y = -39 + i * 20; rr(c, -59, y, 118, 18, 5); c.fillStyle = p === me ? 'rgba(255,210,63,.92)' : 'rgba(42,16,48,.6)'; c.fill(); disc(c, -49, y + 9, 4.5); ink(c, mark(p), 1.4, '#fff3d6'); this.text(p.name, -40, y + 10, 12.5, p === me ? INK : '#fff', null, 'left', 70); this.text(bn(p.score), 52, y + 10, 13.5, p === me ? INK : '#ffe14d', null, 'right'); }));
     this.feed = this.feed.filter(f => (f.t += dt) < 4.5); const news = edit ? view.players.slice(0, 2).map((b, i) => ({ a: view.players[i + 1] || null, b, k: i ? 'ak' : 'shotgun', t: 0 })) : this.feed;
-    part('feed', see => news.forEach((f, i) => { const y = -31 + i * 21, x = 85; see(Math.min(1, (4.5 - f.t) * 2)); c.font = `800 12px ${FONT}`; const wb = Math.min(62, c.measureText(f.b.name).width), wa = f.a ? Math.min(62, c.measureText(f.a.name).width) : 0; rr(c, x - wb - wa - 58, y - 9, wb + wa + 58, 19, 5); c.fillStyle = 'rgba(42,16,48,.6)'; c.fill(); if (f.a) this.text(f.a.name, x - wb - 50, y + 1, 12, f.a.id === view.me ? '#ffe14d' : f.a.team ? TEAM[f.a.team].pale : '#fff', null, 'right', 62); this.text(f.b.name, x - 8, y + 1, 12, f.b.id === view.me ? '#ff8f85' : f.b.team ? TEAM[f.b.team].pale : '#fff', null, 'right', 62); c.save(); c.translate(x - wb - 28, y + 1); if (BOMBS[f.k]) { c.scale(.7, .7); real.boma(c, 0, f.k); } else real.gun(c, f.k, 30); c.restore(); if (f.head) { disc(c, x - wb - 28, y - 7, 3.4); c.fillStyle = '#ffb01f'; c.fill(); } }));
+    part('feed', see => news.forEach((f, i) => { const y = -31 + i * 21, x = 85; see(Math.min(1, (4.5 - f.t) * 2)); c.font = `800 12px ${FONT}`; if (f.say !== undefined) { const s = SAYS[f.say].s, ws = c.measureText(s).width, wn = Math.min(62, c.measureText(f.b.name).width); rr(c, x - wn - ws - 22, y - 9, wn + ws + 22, 19, 5); c.fillStyle = 'rgba(42,16,48,.6)'; c.fill(); this.text(f.b.name, x - ws - 14, y + 1, 12, f.b.team ? TEAM[f.b.team].pale : '#fff', null, 'right', 62); this.text(s, x - 8, y + 1, 12, '#ffe14d', null, 'right'); return; } const wb = Math.min(62, c.measureText(f.b.name).width), wa = f.a ? Math.min(62, c.measureText(f.a.name).width) : 0; rr(c, x - wb - wa - 58, y - 9, wb + wa + 58, 19, 5); c.fillStyle = 'rgba(42,16,48,.6)'; c.fill(); if (f.a) this.text(f.a.name, x - wb - 50, y + 1, 12, f.a.id === view.me ? '#ffe14d' : f.a.team ? TEAM[f.a.team].pale : '#fff', null, 'right', 62); this.text(f.b.name, x - 8, y + 1, 12, f.b.id === view.me ? '#ff8f85' : f.b.team ? TEAM[f.b.team].pale : '#fff', null, 'right', 62); c.save(); c.translate(x - wb - 28, y + 1); if (BOMBS[f.k]) { c.scale(.7, .7); real.boma(c, 0, f.k); } else real.gun(c, f.k, 30); c.restore(); if (f.head) { disc(c, x - wb - 28, y - 7, 3.4); c.fillStyle = '#ffb01f'; c.fill(); } }));
     if (view.count > 0) { const n = Math.ceil(view.count); this.text(bn(n), W / 2, H * .42, 90 + 50 * (view.count % 1), '#ffd23f', INK); if (n !== this.lastN) play('beep'); this.lastN = n; }
     else if (this.lastN) { this.lastN = 0; this.goT = .9; play('go'); } if (this.goT > 0) { this.goT -= dt; this.text('শুরু!', W / 2, H * .42, 84, '#ffd23f', INK); }
     const away = me?.dead && view.rule === 'round' && !(view.rest > 0); if (me?.dead && !(view.rest > 0) && !(away && this.spy)) { this.text(this.killer ? `${this.killer} আপনাকে আউট করেছে!` : 'নিজেই নিজেকে আউট!', W / 2, H * .36, 25, '#fff', INK, 'center', W * .8); this.text(view.rule === 'round' ? 'পরের রাউন্ডে ফিরবেন' : 'ফিরছেন ' + bn(Math.max(1, Math.ceil(me.dead))), W / 2, H * .36 + 32, 20, '#ffd23f', INK); }
@@ -265,6 +271,35 @@ export class Renderer {
     stick('move', edit ? null : input.left, 0); stick('fire', edit ? null : input.right, 1);
   }
 
+  /** Outline of a speech balloon around x, y. Its tip points down to `tip` below the middle, tx beside it. */
+  balloon(x, y, w, h, r, tx, tip) { const c = this.c, l = x - w / 2, t = y - h / 2, b = t + h, m = Math.max(l + r + 6, Math.min(l + w - r - 6, x + tx)); c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, b, r); c.arcTo(l + w, b, l, b, r); c.lineTo(m + 5, b); c.lineTo(x + tx, y + tip); c.lineTo(m - 5, b); c.arcTo(l, b, l, t, r); c.arcTo(l, t, l + w, t, r); c.closePath(); }
+  /** The height closest to y where something of w by h at x does not lie on a button. */
+  gap(x, y, w, h, W, H, s, u) {
+    const all = Object.keys(PARTS).filter(id => !['feed', 'take', 'both'].includes(id)).map(id => place(id, W, H, s, u)).filter(p => !p.off); let best = y, low = Infinity;
+    for (let Y = s.t + h / 2; Y <= H - s.b - h / 2; Y += 6) { let bad = Math.abs(Y - y) / H; for (const p of all) { const a = (w + p.w * p.k) / 2 - Math.abs(x - p.x), b = (h + p.h * p.k) / 2 - Math.abs(Y - p.y); if (a > 0 && b > 0) bad += .3 + a * b / (w * h) * 3; } if (bad < low) { low = bad; best = Y; } } return best;
+  }
+  /** What people say: a balloon over the head, or at the edge of the screen with the name when they are out of sight. On top of it the open list. */
+  talk(view, me, input, dt) {
+    const c = this.c, D = this.dpr, { u, W, H, s } = this.room; c.setTransform(D * u, 0, 0, D * u, 0, 0); this.nope = Math.max(0, this.nope - dt);
+    for (const [id, q] of this.said) {
+      const p = view.players.find(p => p.id === id); if ((q.t += dt) > STAY || !p) { this.said.delete(id); continue; } if (p.dead || (me && p !== me && !mates(p, me) && inSmoke(view, p))) continue;
+      const { s: word, word: isWord } = SAYS[q.n], size = isWord ? 17 : 27, col = p.team ? TEAM[p.team].col : INK; c.font = `800 ${size}px ${FONT}`; const w = c.measureText(word).width + 18, h = isWord ? 29 : 37, pop = q.t < .1 ? .4 + q.t * 7.5 : 1 + .15 * Math.max(0, 1 - (q.t - .1) * 8), at = this.toScreen(p.x, p.y + (this.look.get(id)?.up || 0) - (!p.down ? 92 : p === me ? 46 : 78)), x = at.x / u, y = at.y / u, foot = y + 92 * this.zoom / u;
+      c.globalAlpha = Math.min(1, (STAY - q.t) * 4); c.save();
+      if (x > -20 && x < W + 20 && foot > -10 && y < H + 10) { const X = Math.max(s.l + w / 2, Math.min(W - s.r - w / 2, x)), Y = Math.max(s.t + h / 2, y - 7 - h / 2); c.translate(x, y); c.scale(pop, pop); c.translate(-x, -y); this.balloon(X, Y, w, h, 10, Math.max(-w / 2, Math.min(w / 2, x - X)), h / 2 + 8); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = col; c.stroke(); this.text(word, X, Y + 1.5, size, INK, null); }
+      else {
+        const a = Math.atan2(foot - H / 2, x - W / 2), C = Math.cos(a), Z = Math.sin(a), k = Math.min((W / 2 - 16 - Math.max(s.l, s.r) - w / 2) / Math.abs(C || 1e-6), (H / 2 - 30 - h / 2) / Math.abs(Z || 1e-6)), reach = Math.min((w / 2 + 11) / Math.abs(C || 1e-6), (h / 2 + (Z < 0 ? 11 : 27)) / Math.abs(Z || 1e-6)), X = W / 2 + C * k, to = input.touch ? this.gap(X, H / 2 + Z * k, w + 26, h + 24, W, H, s, u) : H / 2 + Z * k; q.y = q.y === undefined ? to : q.y + (to - q.y) * Math.min(1, dt * 8); c.translate(X, q.y); c.scale(pop, pop);
+        rr(c, -w / 2, -h / 2, w, h, 10); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = col; c.stroke(); this.text(word, 0, 1.5, size, INK, null); this.text(p.name, 0, h / 2 + 10, 12.5, '#fff', INK, 'center', 90); c.translate(C * reach, Z * reach); c.rotate(a); poly(c, 7, 0, -5, -7, -5, 7); ink(c, mark(p), 2, '#fff');
+      }
+      c.restore(); c.globalAlpha = 1;
+    }
+    if (!(input.menu > 0)) return; if (input.slide === null) input.menu -= dt;
+    // the list opens beside its button, towards the middle of the screen
+    const o = place('say', W, H, s, u), r = o.off ? 0 : o.w * o.k / 2, wide = 290, high = 96, side = o.x < W / 2 ? 1 : -1, put = (v, m, a, b) => Math.max(a + m / 2, Math.min(b - m / 2, v)); let x = put(o.x + side * (r + 8 + wide / 2), wide, s.l, W - s.r), y = put(o.y, high, s.t, H - s.b); if (Math.abs(x - o.x) < wide / 2 + r) y = put(o.y + (o.y < H / 2 ? 1 : -1) * (r + 8 + high / 2), high, s.t, H - s.b);
+    const add = (x, y, w, h, z, tap) => input.buttons.push({ x: x * u, y: y * u, w: w * u, h: h * u, z, tap }); this.plate(x - wide / 2, y - high / 2, wide, high, 'rgba(42,16,48,.88)'); add(x, y, wide, high, 1, () => {});
+    const words = SAYS.map((q, n) => ({ ...q, n })), row = (list, y, h, fill) => { const w = (wide - 12 - (list.length - 1) * 5) / list.length; list.forEach((q, i) => { const X = x - wide / 2 + 6 + w / 2 + i * (w + 5); rr(c, X - w / 2, y - h / 2, w, h, 8); c.fillStyle = fill; c.fill(); this.text(q.s, X, y + 1.5, q.word ? 16 : 25, INK, null, 'center', w - 8); if (!input.touch) this.text(bn(q.n + 1), X - w / 2 + 7, y - h / 2 + 8, 10, '#7a5a80', null); add(X, y, w, h, 2, () => input.say(q.n)); }); };
+    row(words.filter(q => q.word), y - 23, 38, '#ffd23f'); row(words.filter(q => !q.word), y + 21, 42, '#fff3d6');
+  }
+
   /** Editor: the scene goes dark behind a fine grid, with a line where the moved part is level with another one. */
   paper(W, H, edit) {
     const c = this.c; c.fillStyle = 'rgba(24,9,29,.62)'; c.fillRect(0, 0, W, H); c.lineWidth = 1; c.beginPath(); for (let x = W / 2 % 25; x < W; x += 25) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = H / 2 % 25; y < H; y += 25) { c.moveTo(0, y); c.lineTo(W, y); } c.strokeStyle = 'rgba(255,243,214,.09)'; c.stroke();
@@ -293,6 +328,6 @@ export class Renderer {
     const c = this.c, map = view.map, w = 126, h = 62, k = Math.min((w - 8) / map.w, (h - 8) / map.h), x0 = -map.w * k / 2, y0 = -map.h * k / 2; this.plate(-w / 2, -h / 2, w, h, 'rgba(42,16,48,.62)', 'rgba(255,210,63,.8)');
     if (this.mini?.id !== map.id) { const q = document.createElement('canvas'), z = 3; q.id = map.id; q.width = Math.ceil(map.w * k * z); q.height = Math.ceil(map.h * k * z); const g = q.getContext('2d'); g.scale(k * z, k * z); for (const s of map.solids) { g.fillStyle = s.one ? '#d9b27a' : '#b9a58c'; g.fillRect(s.x, s.y, s.w, Math.max(s.h, 30)); } g.fillStyle = 'rgba(80,190,230,.8)'; for (const s of map.water) g.fillRect(s.x, s.y, s.w, s.h); this.mini = q; }
     c.drawImage(this.mini, x0, y0, map.w * k, map.h * k); const dot = (p, r) => { disc(c, x0 + p.x * k, y0 + Math.max(0, p.y) * k, r); ink(c, p === me ? '#ffe14d' : mark(p), 1.2, p === me ? '#fff' : INK); };
-    for (const q of view.clouds || []) { disc(c, x0 + q.x * k, y0 + Math.max(0, q.y) * k, BOMBS[q.k].cloud.r * k); c.fillStyle = q.k === 'gas' ? 'rgba(170,220,60,.6)' : 'rgba(235,235,235,.6)'; c.fill(); } for (const p of view.players) if (p !== me && !p.dead && (mates(p, me) || !inSmoke(view, p))) { if (p.down && mates(p, me)) { disc(c, x0 + p.x * k, y0 + Math.max(0, p.y) * k, 4.5 + 1.5 * Math.sin(this.t * 9)); c.lineWidth = 1.6; c.strokeStyle = '#ff8a2a'; c.stroke(); } dot(p, 2.7); } if (!me.dead) dot(me, 3.4);
+    for (const q of view.clouds || []) { disc(c, x0 + q.x * k, y0 + Math.max(0, q.y) * k, BOMBS[q.k].cloud.r * k); c.fillStyle = q.k === 'gas' ? 'rgba(170,220,60,.6)' : 'rgba(235,235,235,.6)'; c.fill(); } for (const p of view.players) if (p !== me && !p.dead && (mates(p, me) || !inSmoke(view, p))) { if (mates(p, me) && (p.down || SAYS[this.said.get(p.id)?.n]?.call)) { disc(c, x0 + p.x * k, y0 + Math.max(0, p.y) * k, 4.5 + 1.5 * Math.sin(this.t * 9)); c.lineWidth = 1.6; c.strokeStyle = '#ff8a2a'; c.stroke(); } dot(p, 2.7); } if (!me.dead) dot(me, 3.4);
   }
 }

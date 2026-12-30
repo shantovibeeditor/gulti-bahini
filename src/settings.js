@@ -15,6 +15,7 @@ export const PARTS = {
   take: { bn: 'বন্দুক তোলা', round: true, size: () => [52, 52], at: (W, H, s) => [W - s.r - 207, H - s.b - 158] },
   both: { bn: 'দুই হাতে বন্দুক', round: true, size: () => [48, 48], at: (W, H, s) => [W - s.r - 152, H - s.b - 191] },
   scope: { bn: 'স্কোপ', round: true, hide: true, size: () => [42, 42], at: (W, H, s) => [W - s.r - 93, H - s.b - 163] },
+  say: { bn: 'ইশারা', round: true, hide: true, size: () => [38, 38], at: (W, H, s) => [s.l + 21, s.t + 150] },
   hp: { bn: 'শক্তি আর বন্দুক', size: () => [176, 56], at: (W, H, s) => [s.l + 88, s.t + 28] },
   map: { bn: 'ছোট ম্যাপ', hide: true, size: () => [126, 62], at: (W, H, s) => [s.l + 63, s.t + 94] },
   time: { bn: 'সময়', hide: true, size: () => [88, 30], at: (W, H, s) => [W / 2, s.t + 15] },
@@ -29,7 +30,7 @@ const PICK = { q: [0, 1, 1.5, 2], fps: [0, 30, 60], hair: [0, 1, 2, 3, 4], lay: 
 export const PLAIN = {
   ctl: { float: false, help: true, tapfly: true, stickfly: true, sshot: false }, // float: a stick appears where the thumb lands instead of in its own place, help: shots pull towards an enemy, tapfly: one tap on the fly button starts and stops the engine, stickfly / sshot: the sticks still fly / fire next to the buttons
   sens: { aim: 1, aimz: 1, dead: .2, pull: .58 }, // how fast the gun turns, the same through the scope, how far the stick goes before it aims and before it fires
-  disp: { q: 0, fps: 0, zoom: 1, shake: true, names: true, nums: true, hair: 0, hairk: 1 }, // q: sharpness, 0 = as good as the phone can keep up with; fps: 0 = as many as the phone shows
+  disp: { q: 0, fps: 0, zoom: 1, shake: true, names: true, nums: true, says: true, hair: 0, hairk: 1 }, // q: sharpness, 0 = as good as the phone can keep up with; fps: 0 = as many as the phone shows
   snd: { vol: 1, vgun: 1, vjet: 1, vfx: 1, vmus: 1 },
 };
 

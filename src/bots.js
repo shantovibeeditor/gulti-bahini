@@ -47,10 +47,15 @@ export function findPath(map, x1, y1, x2, y2) {
   return [];
 }
 
+/** Is this player's call for company still open? */
+const called = (sim, o) => sim.calls.get(o.id) > sim.tick;
+/** The mate who called last and is still in the match: computer players of the same side go there. */
+function caller(p, sim) { let best = null, t = 0; for (const [id, until] of sim.calls) { const o = sim.players.get(id); if (o && o !== p && !o.dead && until > t && called(sim, o) && mates(o, p)) { t = until; best = o; } } return best; }
+
 /** The mate on the ground this computer player should help: near enough to get there in time, and nobody else of the side is closer. */
 function patient(p, sim) {
-  let best = null, bd = 700; const all = [...sim.players.values()], far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  for (const o of all) { if (!o.down || !mates(o, p)) continue; const d = far(o, p); if (d < bd && !all.some(q => q !== p && q.bot && mates(q, p) && stands(q) && far(q, o) < d)) { const h = helperOf(sim.map, all, o); if (h && h !== p) continue; bd = d; best = o; } }
+  let best = null, bd = Infinity; const all = [...sim.players.values()], far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  for (const o of all) { if (!o.down || !mates(o, p)) continue; const d = far(o, p); if (d < Math.min(bd, called(sim, o) ? 1500 : 700) && !all.some(q => q !== p && q.bot && mates(q, p) && stands(q) && far(q, o) < d)) { const h = helperOf(sim.map, all, o); if (h && h !== p) continue; bd = d; best = o; } }
   return best;
 }
 
@@ -70,6 +75,7 @@ export function think(p, sim) {
   const gas = sim.clouds.find(c => c.k === 'gas' && sim.gassed(p, c)); if (gas && !m.cough) m.t = 0; m.cough = !!gas; // out of there at once
 
   const pal = patient(p, sim), there = pal && helperOf(sim.map, [p], pal); if (!pal !== !m.pal) m.t = 0; m.pal = pal?.id;
+  const boss = caller(p, sim); if (boss && boss.id !== m.boss) m.t = 0; m.boss = boss?.id;
   m.seen = clear ? Math.min(9, (m.seen || 0) + DT) : 0;
 
   m.t -= DT;
@@ -87,6 +93,7 @@ export function think(p, sim) {
     }
     if (gas) { item = null; const s = p.x < gas.x ? -1 : 1, to = p.x + s * 260 > 40 && p.x + s * 260 < sim.map.w - 40 ? s : -s; gx = gas.x + to * 280; gy = p.y - 40; }
     else if (pal) { item = null; gx = pal.x; gy = pal.y; }
+    else if (boss && Math.hypot(boss.x - p.x, boss.y - p.y) > 110) { item = null; gx = boss.x; gy = boss.y; }
     else if (item) { gx = item.x; gy = item.y; }
     else if (clear && fd < reach * .75) { // keep some distance and keep moving
       if (Math.random() < .35) m.side = -m.side;

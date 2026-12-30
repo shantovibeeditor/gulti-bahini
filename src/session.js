@@ -5,6 +5,7 @@ import { MAPS } from './maps.js';
 import { pack, unpack, packInputs, unpackInputs } from './pack.js';
 import { politeName } from './open.js';
 import { CHARS } from './art.js';
+import { SAYS, HELPME, OKAY, HEART, Talk, goodSay } from './says.js';
 
 /** A photo from another phone is only accepted as a small picture written out as text. */
 export const goodFace = f => typeof f === 'string' && f.length < 14000 && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/]+=*$/.test(f);
@@ -39,7 +40,7 @@ export class Host {
   /** `open` rooms are for strangers: no settings, bots fill the empty places, and anyone in the room can start. */
   /** set.mode: 'all' (everyone alone) or 'team'. set.side says which bots join a team match: 'none', 'even' (the smaller side is filled up), a number (that many on each side), or 'a-b' when playing alone: my side and the other one. */
   constructor(me, solo, ui, open = false) {
-    this.ui = ui; this.solo = solo; this.open = open; this.shy = me.shy; this.own = me.face; this.nb = 0; this.bots = []; this.meId = 'h'; this.links = new Map(); this.phase = 'lobby'; this.n = 0;
+    this.ui = ui; this.solo = solo; this.open = open; this.shy = me.shy; this.own = me.face; this.nb = 0; this.bots = []; this.meId = 'h'; this.links = new Map(); this.phase = 'lobby'; this.n = 0; this.hush();
     this.people = [{ id: 'h', name: open ? openName(me.name, me.char) : cleanName(me.name), char: me.char, team: 1 }]; this.faces = new Map(me.face && !(open && me.shy) ? [['h', me.face]] : []); this.set = { map: open ? OPEN_MAPS[Math.random() * OPEN_MAPS.length | 0] : 'nodi', min: 10, bots: solo ? 3 : open ? 0 : 2, mode: 'all', rule: 'time', side: solo ? '2-2' : 'even' };
     this.beat = setInterval(() => { const now = performance.now(); for (const [id, l] of this.links) { if (now - l.last > (open ? 12000 : 25000)) { l.close(); this.gone(id); } else if (this.phase !== 'play') l.send({ t: 'p' }); } }, 2000);
     this.vis = () => { if (document.hidden) this.all({ t: 'pause' }); else this.stamp = 0; }; document.addEventListener('visibilitychange', this.vis);
@@ -54,6 +55,7 @@ export class Host {
       } else if (d.t === 'i' && id) this.sim?.pushInputs(id, d.a);
       else if (d.t === 'go' && id && this.open) this.go();
       else if (d.t === 'team' && id) this.move(id, d.v);
+      else if (d.t === 'say' && id && goodSay(d.v)) this.tell(id, d.v);
       else if (d.t === 'face' && id && goodFace(d.f) && !this.faces.has(id) && (!this.open || d.o)) { // open rooms only take a face whose owner said yes to strangers
         this.faces.set(id, d.f); this.all({ t: 'face', id, f: d.f }); if (this.phase !== 'play') this.ui.lobby(this.lobby(), this); }
     };
@@ -64,6 +66,22 @@ export class Host {
   all(m) { for (const l of this.links.values()) l.send(m); }
   roster() { const T = this.teams; return [...this.people, ...(this.bots || [])].map(p => T ? [p.id, p.name, p.char, p.team] : [p.id, p.name, p.char]); }
   lobby() { return { t: 'lobby', phase: this.phase, people: this.people.map(p => [p.id, p.name, p.char, p.old ? 1 : 0, p.team]), roster: this.roster(), set: this.set, ...(this.open && { open: 1 }) }; }
+  // ---------- words and smileys ----------
+  hush() { this.heard = []; this.soon = []; this.mouth = new Talk(); this.ears = new Talk(6, 2000, 250); } // ears: a little more patient, because messages from other phones can arrive closer together than they were sent
+  /** What I say myself. */
+  say(n) { return this.phase === 'play' && goodSay(n) && this.mouth.may('h', performance.now()) && this.tell('h', n); }
+  /** Passes on what somebody says: words to the own side only, smileys to everybody. Phones with an older version ignore the message. */
+  tell(id, n) {
+    if (this.phase !== 'play' || !this.sim.players.has(id) || !this.ears.may(id, performance.now())) return false; const S = SAYS[n], T = this.teams, hears = k => !T || !S.word || this.teamOf(k) === this.teamOf(id);
+    for (const [k, l] of this.links) if (k !== id && hears(k)) l.send({ t: 'say', id, v: n }); if (hears('h')) this.heard.push(['say', id, n]);
+    if (T && S.call) { this.sim.call(id); const me = this.sim.players.get(id), far = b => { const p = this.sim.players.get(b.id); return p && !p.dead && !p.down ? Math.hypot(p.x - me.x, p.y - me.y) : Infinity; }, near = this.bots.filter(b => b.id !== id && b.team === this.teamOf(id)).sort((a, b) => far(a) - far(b))[0]; if (near && far(near) < Infinity && !this.isBot(id)) this.later(near.id, OKAY); } return true;
+  }
+  isBot(id) { return this.bots.some(b => b.id === id); }
+  /** Computer players take a moment before they say something. */
+  later(id, n) { this.soon.push({ id, n, at: performance.now() + 450 + Math.random() * 550 }); }
+  /** Computer players call people when they have fallen, and thank them for the help. */
+  react([n, id, by]) { if (n === 'down' && this.isBot(id) && this.people.some(p => p.team === this.teamOf(id))) this.later(id, HELPME); else if (n === 'up' && this.isBot(id) && !this.isBot(by)) this.later(id, HEART); }
+
   /** Start button of an open room. */
   go() { if (this.phase !== 'play') this.start(); }
   sync() { this.all(this.lobby()); this.ui.lobby(this.lobby(), this); }
@@ -105,14 +123,15 @@ export class Host {
     const T = this.teams && this.botsFor(), n = T ? T[0] + T[1] : Math.min(this.set.bots, MAX_PLAYERS - this.people.length); if (!this.open) this.nb = n; // later bots get new numbers
     this.bots = Array.from({ length: n }, (_, i) => ({ team: T ? i < T[0] ? 1 : 2 : 0, id: 'b' + i, name: names[i], char: free[i], bot: true }));
     for (const p of [...this.people, ...this.bots]) this.addToSim(p); this.fill(); this.sim.events.length = 0;
-    this.phase = 'play'; this.count = 3; this.acc = 0; this.stamp = 0; for (const l of this.links.values()) l.ev = []; this.all(this.startMsg()); this.ui.play();
+    this.phase = 'play'; this.hush(); this.count = 3; this.acc = 0; this.stamp = 0; for (const l of this.links.values()) l.ev = []; this.all(this.startMsg()); this.ui.play();
   }
   frame(dt, input, onEvents, at) {
     const now = performance.now(); if (this.stamp && now - this.stamp > 1000) dt = 0; this.stamp = now;
-    if (this.count > 0) { this.count -= dt; const v = simView(this.sim, 'h', 1); v.count = Math.max(.001, this.count); return v; }
-    this.acc = Math.min(this.acc + dt, .15); const fresh = [], ids = this.roster().map(r => r[0]);
+    if (this.count > 0) { this.count -= dt; const v = simView(this.sim, 'h', 1); v.count = Math.max(.001, this.count); if (this.heard.length) onEvents(this.heard.splice(0), v); return v; }
+    if (this.soon.length) this.soon = this.soon.filter(q => q.at > now || (this.tell(q.id, q.n), false));
+    this.acc = Math.min(this.acc + dt, .15); const fresh = this.heard.splice(0), ids = this.roster().map(r => r[0]);
     while (this.acc >= DT && !this.sim.over) {
-      this.acc -= DT; const me = this.sim.players.get('h'); me.in = input.read(at(me)); this.sim.step(); const ev = this.sim.events.splice(0); fresh.push(...ev);
+      this.acc -= DT; const me = this.sim.players.get('h'); me.in = input.read(at(me)); this.sim.step(); const ev = this.sim.events.splice(0); fresh.push(...ev); if (this.teams) ev.forEach(e => this.react(e));
       for (const l of this.links.values()) { l.ev.push(...ev); if (this.sim.over || (this.sim.tick % (l.raw ? 7 : 3) === 0 && !l.busy())) { const s = this.sim.snapshot(l.ev); if (l.raw) l.raw(pack(s, ids)); else l.send(s); l.ev = []; } }
     }
     const v = simView(this.sim, 'h', this.acc / DT); onEvents(fresh, v); if (this.sim.over && this.phase === 'play') this.finish(); return v;
@@ -128,14 +147,16 @@ export class Client {
     this.ui = ui; this.link = link; this.roster = new Map(); this.faces = new Map(); this.phase = 'wait'; this.fresh(); link.onData = d => this.data(d); link.onRaw = b => this.phase === 'play' && this.snap(unpack(b, this.ids)); link.onClose = () => this.lost(); this.own = me.face; this.shy = me.shy; link.send({ t: 'join', name: cleanName(me.name), char: me.char, v: VER });
     this.beat = setInterval(() => { if (performance.now() - link.last > (this.open ? 9000 : this.paused ? 90000 : 25000)) this.lost(); else link.send({ t: 'p' }); }, 2000);
   }
-  fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; this.act = this.acked = 0; this.hand = { cd: 0, cd2: 0, hot: 0 }; this.fired = []; this.swapped = []; }
+  fresh() { this.snaps = []; this.queue = []; this.pend = []; this.out = []; this.seq = 0; this.self = this.was = null; this.ex = this.ey = 0; this.acc = 0; this.off = null; this.jit = 0; this.rt = null; this.count = 0; this.paused = false; this.act = this.acked = 0; this.hand = { cd: 0, cd2: 0, hot: 0 }; this.fired = []; this.swapped = []; this.heard = []; this.mouth = new Talk(); }
+  /** Shown on this phone at once; the host passes it on. */
+  say(n) { if (this.phase !== 'play' || !goodSay(n) || !this.mouth.may(this.meId, performance.now())) return false; this.link.send({ t: 'say', v: n }); this.heard.push(['say', this.meId, n]); return true; }
   go() { this.link.send({ t: 'go' }); }
   teamOf(id) { return this.roster.get(id)?.team || 0; }
   move(id, t) { if (id === this.meId) this.link.send({ t: 'team', v: t }); }
   lost() { if (this.dead) return; this.close(); this.ui.lost(); }
   data(d) {
     if (d.t === 'you') { if (d.v !== VER) { this.close(); this.ui.old?.(!(d.v > VER)); return; } this.meId = d.id; this.open = !!d.open; if (this.own && !(this.open && this.shy)) this.link.send({ t: 'face', f: this.own, o: this.open ? 1 : undefined }); }
-    else if (d.t === 'face') { if (typeof d.id === 'string' && goodFace(d.f) && (this.faces.has(d.id) || this.faces.size < 24)) { this.faces.set(d.id, d.f); if (this.last && this.phase !== 'play') this.ui.lobby(this.last, this); } } else if (d.t === 'full') { this.close(); this.ui.full(); } else if (d.t === 'bye') { this.close(); this.ui.ended(); } else if (d.t === 'pause') this.paused = true;
+    else if (d.t === 'face') { if (typeof d.id === 'string' && goodFace(d.f) && (this.faces.has(d.id) || this.faces.size < 24)) { this.faces.set(d.id, d.f); if (this.last && this.phase !== 'play') this.ui.lobby(this.last, this); } } else if (d.t === 'full') { this.close(); this.ui.full(); } else if (d.t === 'bye') { this.close(); this.ui.ended(); } else if (d.t === 'pause') this.paused = true; else if (d.t === 'say') { if (this.phase === 'play' && goodSay(d.v) && d.id !== this.meId && this.roster.has(d.id) && this.heard.length < 30) this.heard.push(['say', d.id, d.v]); }
     else if (d.t === 'lobby') { if (d.phase === 'play' && this.phase === 'play' && this.open) for (const p of d.people || []) if (!this.roster.has(p[0])) this.ui.arrived?.(openName(p[1], p[2])); this.names(d.roster); if (d.phase !== 'play') { this.last = d; this.phase = d.phase; this.snaps = []; this.ui.lobby(d, this); } }
     else if (d.t === 'start') { const s = this.seq; this.fresh(); this.seq = s; this.map = MAPS[d.map] || MAPS.nodi; this.rule = RULES.includes(d.rule) ? d.rule : null; this.names(d.roster); this.count = d.count; this.phase = 'play'; this.ui.play(); }
     else if (d.t === 'over') { this.phase = 'over'; if (this.open) for (const r of d.list) if (!String(r[0]).startsWith('b')) r[1] = openName(r[1], r[2]); this.ui.over(d.list, this.meId, this, d.team); } else if (d.t === 's' && this.phase === 'play') this.snap(d);
@@ -160,8 +181,8 @@ export class Client {
   /** The host's word about something this phone has already shown. */
   shown(e) { const L = e[1] !== this.meId ? null : e[0] === 'shot' ? this.fired : e[0] === 'load' ? this.swapped : null; if (!L) return false; while (L.length && performance.now() - L[0] > 2000) L.shift(); return L.shift() !== undefined; }
   frame(dt, input, onEvents, at) {
-    const due = [], base = { map: this.map, me: this.meId, left: 0, rule: this.rule, wins: [0, 0, 0], last: 0, rest: 0, clouds: [], count: 0, projs: [], items: [], players: [] }; if (this.count > 0) this.count = Math.max(.001, this.count - dt);
-    if (!this.snaps.length) { base.count = this.count; base.left = 0; return base; }
+    const due = this.heard.splice(0), base = { map: this.map, me: this.meId, left: 0, rule: this.rule, wins: [0, 0, 0], last: 0, rest: 0, clouds: [], count: 0, projs: [], items: [], players: [] }; if (this.count > 0) this.count = Math.max(.001, this.count - dt);
+    if (!this.snaps.length) { base.count = this.count; base.left = 0; if (due.length) onEvents(due, base); return base; }
     // own movement, one input per tick
     this.acc = Math.min(this.acc + dt, .15); const every = this.link.raw ? 6 : 2;
     while (this.acc >= DT) { this.acc -= DT; if (!this.self) continue; const i = input.read(at(this.self)); i.seq = ++this.seq; this.was = { x: this.self.x, y: this.self.y }; if (!this.self.dead) stepBody(this.self, i, this.map); this.self.aim = i.aim; this.trigger(i, due); this.pend.push(i); if (this.pend.length > 120) this.pend.shift(); this.out.push([i.seq, Math.round(i.mx * 100), Math.round(i.my * 100), Math.round(i.aim * 1000), i.fire ? 1 : 0, i.bomb, i.assist ? 1 : 0, i.scope ? 1 : 0, i.act, i.take | i.both << 4]); if (this.out.length >= every) { this.link.raw ? this.link.raw(packInputs(this.out)) : this.link.send({ t: 'i', a: this.out }); this.out = []; } }
